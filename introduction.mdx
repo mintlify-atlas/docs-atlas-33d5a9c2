@@ -1,0 +1,74 @@
+---
+title: "Salud IA Bot: Colombia's AI Public Health Assistant"
+sidebarTitle: "Introduction"
+description: "Salud IA Bot uses LLaMA 3.1 and real SIVIGILA data to deliver epidemiological analytics, risk scoring, and health provider search over Telegram for Colombian citizens."
+---
+
+Salud IA Bot is an AI-powered public health assistant built for Colombian citizens. Millions of people in Colombia face barriers to accessing timely, reliable information about disease outbreaks, vaccination coverage, and local health services — barriers that contribute to preventable illness and overloaded clinics. Salud IA Bot solves this by acting as a direct bridge between the complex datasets maintained by Colombia's public health system (SIVIGILA, PAI vaccination records, CIE-10 mental health diagnoses) and everyday citizens through a familiar interface: Telegram. Powered by Meta LLaMA 3.1 70B via OpenRouter and backed by a NestJS + SQLite architecture, it delivers epidemiological analytics, composite risk scoring, chart visualizations, and local provider lookups — all without hallucinating on critical health data.
+
+## Key Capabilities
+
+<CardGroup cols={2}>
+  <Card title="Epidemiological Analytics" icon="chart-bar">
+    Query SIVIGILA microdatos for disease incidence rankings, demographic comparisons (gender, age group, urban vs. rural), and national summaries. Ask in plain Spanish — the bot interprets natural language and returns structured statistics.
+  </Card>
+  <Card title="Composite Risk Scoring" icon="shield-halved">
+    A multidimensional scoring algorithm crosses SIVIGILA case volumes, vaccination coverage gaps, rurality index, and vulnerable population data to classify risk as **BAJO**, **MEDIO**, **ALTO**, or **CRÍTICO** for diseases such as dengue, tuberculosis, malaria, and zika.
+  </Card>
+  <Card title="Mental & Sexual Health Guidance" icon="heart-pulse">
+    Dedicated modules handle CIE-10 mental health diagnoses and sexual/reproductive health FAQs. The bot provides care pathways, prevention information (STIs, HIV), and emergency guidance (e.g., gender-based violence routes) from structured local knowledge bases.
+  </Card>
+  <Card title="Local Health Provider Search" icon="hospital">
+    Search for clinics, hospitals, and specialist services in Antioquia, Boyacá, Yopal, and Cali. Supports proximity-based lookup (geo search in Yopal with a 5 km default radius), specialty filtering (dentistry, gynecology, pharmacy), and urgency-level filtering.
+  </Card>
+  <Card title="Chart Visualization" icon="chart-pie">
+    Dynamic chart generation via QuickChart integration. Request bar, pie, or line charts for air quality, mental health diagnosis distributions, vaccination coverage by department, SIVIGILA disease frequency, and gender-disaggregated case breakdowns.
+  </Card>
+  <Card title="Early Warning System" icon="triangle-exclamation">
+    A predictive subsystem detects queries about `predicción`, `pronóstico`, `alertas tempranas`, and `clasificación de riesgo`, then orchestrates `MlPredictionService`, `AdvancedPredictionService`, and `EarlyWarningService` to return time-series forecasts and automatic outbreak alerts.
+  </Card>
+</CardGroup>
+
+## Architecture Overview
+
+Salud IA Bot is built on a modular NestJS backend with three primary layers: the **Bot Layer** (BotUpdate controller + nestjs-telegraf), the **Services Layer** (domain-specific services for each health topic and region), and the **Data Layer** (TypeORM + better-sqlite3 reading from a pre-seeded SQLite database).
+
+The central intelligence pattern is **RAG (Retrieval-Augmented Generation)**. When a message arrives, `BotUpdate` detects the intent and routes it to the appropriate service, which fetches real statistical context from SQLite, then injects that context as a structured prompt to the LLaMA 3.1 model via OpenRouter. The LLM never generates statistics from its weights alone — it always reasons over data retrieved from the local database. For urgency queries in Cali specifically, a **zero-hallucination bypass** routes the request directly to a SQLite query and formats the response without touching the LLM at all, guaranteeing 100% data fidelity.
+
+```
+👤 User → Telegram API → BotUpdate (NestJS)
+                              ↓
+                   Intent Detection (NLP)
+                ┌──────────┼──────────────┐
+           Analytics     Charts       Geo/Urgency
+                ↓            ↓              ↓
+          StatsService  ChartService  SQLite bypass
+                ↓
+         RAG context → LLaMA 3.1 via OpenRouter
+                ↓
+         Telegram reply (text or photo)
+```
+
+## Data Domains
+
+The bot integrates four official Colombian health data domains, all pre-processed from XML into a local SQLite database (`data/salud-ia-bot.db`):
+
+| Domain | Source | Content |
+|---|---|---|
+| **SIVIGILA Events** | Instituto Nacional de Salud | Communicable disease microdatos — case counts, sex, age group, urban/rural, municipality |
+| **Mental Health CIE-10** | Ministerio de Salud | Diagnoses and care records coded to ICD-10; used by `MentalHealthStatsService` |
+| **Sexual & Reproductive Health** | Internal knowledge base | FAQs on contraception, STI prevention, HIV, and care pathway navigation |
+| **Regional Providers & Vaccination** | Departmental health registries + PAI | Health center locations for Antioquia, Boyacá, Yopal, and Cali; PAI vaccination coverage by department |
+
+## Tech Stack
+
+| Component | Technology | Purpose |
+|---|---|---|
+| **Framework** | [NestJS](https://nestjs.com/) v11 | Modular, scalable backend architecture with dependency injection |
+| **LLM** | [Meta LLaMA 3.1 70B Instruct](https://ai.meta.com/llama/) via [OpenRouter](https://openrouter.ai) | Specialized response generation with RAG-injected public health context |
+| **Bot** | [nestjs-telegraf](https://github.com/nestjs-community/nestjs-telegraf) / [Telegraf](https://telegraf.js.org/) | Telegram Bot API integration and webhook/update handling |
+| **Database** | [TypeORM](https://typeorm.io/) + [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) | Local SQLite persistence; zero XML parsing at runtime in production |
+| **Data Processing** | [fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser) + [xml2js](https://github.com/Leonidas-from-XIV/node-xml2js) | One-time migration of official XML health datasets into SQLite |
+| **Charts** | [QuickChart](https://quickchart.io/) | Dynamic chart image generation (bar, pie, line) served as Telegram photo replies |
+| **Config Validation** | [Joi](https://joi.dev/) | Schema-validated environment variables — missing required vars exit the process immediately |
+| **Proxy Support** | [https-proxy-agent](https://github.com/TooTallNate/proxy-agents) | Optional HTTP proxy for Telegram API access on restricted hosting providers |

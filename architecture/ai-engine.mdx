@@ -1,0 +1,213 @@
+---
+title: "AI Engine: OpenRouter, LLaMA 3.1, and RAG Architecture"
+sidebarTitle: "AI Engine"
+description: "How Salud IA Bot orchestrates Meta LLaMA 3.1 70B via OpenRouter using Retrieval-Augmented Generation to produce grounded, hallucination-free public health responses."
+---
+
+The AI layer of Salud IA Bot is intentionally thin. Rather than building a dedicated LLM framework, the project uses the official OpenAI Node SDK pointed at OpenRouter's base URL. This gives the application a standard, well-maintained client, retains full access to every model available on OpenRouter, and removes any vendor lock-in. The heavy intelligence work happens in the domain services that construct the prompts — not in the model itself.
+
+## GenkitService — The Central AI Client
+
+`GenkitService` is a NestJS `@Injectable()` that wraps the OpenAI SDK. It is the only place in the codebase where AI calls are made. All domain services that need generative text inject `GenkitService` and call a single method: `generateResponse(prompt: string)`.
+
+```typescript
+// src/bot/genkit.service.ts
+@Injectable()
+export class GenkitService {
+  private readonly logger = new Logger(GenkitService.name);
+  private readonly openai = new OpenAI({
+    apiKey: process.env.OPENROUTER_API_KEY ?? 'test',
+    baseURL: 'https://openrouter.ai/api/v1',
+  });
+
+  async generateResponse(prompt: string): Promise<string> {
+    const model =
+      process.env.OPENROUTER_MODEL || 'meta-llama/Meta-Llama-3.1-70B-Instruct';
+    const response = await this.openai.chat.completions.create({
+      model,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    return response.choices[0].message.content ?? '';
+  }
+}
+```
+
+<Info>
+  You can swap the model by setting `OPENROUTER_MODEL` to any OpenRouter-supported identifier, such as `anthropic/claude-3.5-sonnet` or `google/gemini-flash-1.5`. The OpenAI-compatible API ensures no code changes are needed.
+</Info>
+
+---
+
+## Retry Logic with Exponential Backoff
+
+`generateResponse` wraps the API call in a retry loop that handles transient errors gracefully. HTTP `429` (rate limit) and `503` (service unavailable) are treated as retryable; all other errors are surfaced immediately. The delay doubles on each attempt: 1 s → 2 s → 4 s.
+
+```typescript
+async generateResponse(prompt: string): Promise<string> {
+  const MAX_RETRIES = 3;
+  let lastError: any;
+  const model =
+    process.env.OPENROUTER_MODEL || 'meta-llama/Meta-Llama-3.1-70B-Instruct';
+
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const response = await this.openai.chat.completions.create({
+        model,
+        messages: [{ role: 'user', content: prompt }],
+      });
+      return response.choices[0].message.content ?? '';
+    } catch (error: any) {
+      lastError = error;
+      const isTransient = error?.status === 429 || error?.status === 503;
+      if (isTransient && attempt < MAX_RETRIES) {
+        const delay = Math.pow(2, attempt) * 1000; // 1s, 2s, 4s
+        this.logger.warn(
+          `OpenRouter transient error (${error.status || error.code}). ` +
+          `Retrying in ${delay}ms... (Attempt ${attempt + 1}/${MAX_RETRIES})`,
+        );
+        await this.sleep(delay);
+        continue;
+      }
+      this.logger.error(
+        `OpenRouter API failed after ${attempt} retries: ${error.message}`,
+      );
+      throw error;
+    }
+  }
+  throw lastError;
+}
+```
+
+This makes the bot resilient to short bursts of API throttling without surfacing confusing errors to end users.
+
+---
+
+## RAG Pattern — Grounding Responses in Real Data
+
+Salud IA Bot implements Retrieval-Augmented Generation (RAG) entirely in application code. Before calling `GenkitService`, domain services query SQLite and external APIs to build a context block, then inject that block into the prompt. The LLM's job is to narrate data it is handed, not to recall facts from pre-training weights.
+
+<Steps>
+  <Step title="Context retrieval">
+    `SaludAnaliticaService` calls `SaludPublicaService`, `AirQualityService`, and `VaccinationService` in parallel to collect SIVIGILA statistics, air quality indicators, and vaccination coverage for the detected region and disease.
+  </Step>
+  <Step title="Prompt augmentation">
+    The retrieved context is prepended to the user's message inside a clearly delimited block:
+
+    ```typescript
+    // src/bot/bot.update.ts — handleGeneralQuery
+    augmentedPrompt = `
+    ### CONTEXTO DE DATOS REALES (COLOMBIA) ###
+    ${contextData}
+    ### FIN DEL CONTEXTO ###
+
+    INSTRUCCIÓN: Responde a la consulta del usuario utilizando EXCLUSIVAMENTE los datos
+    del contexto anterior. Si el contexto no contiene información relevante, responde
+    EXACTAMENTE con este mensaje: "${RESPONSE_NO_INFORMATION}"
+
+    Consulta: ${text}
+    `;
+    ```
+  </Step>
+  <Step title="Response generation">
+    The augmented prompt is sent to `GenkitService.generateResponse()`. The model receives grounded statistics and is explicitly instructed not to generate any information not present in the context block.
+  </Step>
+  <Step title="Delivery">
+    The response is passed through `sendLongMessage()` and delivered to the user as one or more Telegram messages.
+  </Step>
+</Steps>
+
+---
+
+## System Prompt Design
+
+When context data is unavailable or the query is outside the bot's scope, a role-defining instruction is prepended to keep the model focused:
+
+```typescript
+const systemPrompt = `Eres un experto en salud pública de Colombia. 
+Tu función es responder consultas sobre prevención de enfermedades, 
+estadísticas SIVIGILA, calidad del aire y servicios de salud.
+Si no tienes información en tus datos, indícalo claramente.`;
+```
+
+This prompt establishes:
+
+- **Role**: expert in Colombian public health (not a general-purpose assistant)
+- **Scope**: disease prevention, SIVIGILA statistics, air quality, health services
+- **Constraint**: explicitly decline out-of-scope queries rather than hallucinate
+
+When the `contextData` string contains real statistics but no `[INFO]` marker, the prompt switches to a data-narration mode and the system-role instruction is replaced by the RAG context block shown above.
+
+---
+
+## Bypass Pattern — Zero Hallucination for Structured Queries
+
+For queries where the answer is a lookup rather than a synthesis, services return data directly without ever calling the LLM. This is called the bypass pattern and is the primary hallucination-prevention mechanism for high-precision use cases.
+
+<CardGroup cols={2}>
+  <Card title="Cali urgency detection" icon="triangle-exclamation">
+    `CaliHealthService.processCaliQuery()` detects urgency intent, complexity level, specific sede names, and service types (odontología, ginecología, farmacia) entirely through normalised-text matching against the SQLite provider table. The formatted response is returned directly to `BotUpdate` — `GenkitService` is never called.
+  </Card>
+  <Card title="SIVIGILA statistics" icon="chart-bar">
+    `SaludPublicaService.procesarPregunta()` runs its full NLP pipeline (normalisation → synonym search → statistical analysis → NLG formatter) in pure TypeScript. For ranking, comparative, and demographic queries it generates a complete Markdown response from real data without invoking the AI.
+  </Card>
+  <Card title="BYPASS_MARKERS sentinel" icon="shield-check">
+    When `StatsService.getSummary()` returns a string that contains one of the `BYPASS_MARKERS` constants, `BotUpdate` delivers the string directly instead of forwarding it to `GenkitService`. This ensures that fully-resolved data responses bypass the LLM even when they arrive through the general stats path.
+  </Card>
+  <Card title="Provider listings" icon="hospital">
+    `AntioquiaQuestionsService`, `YopalQuestionsService`, and `BoyacaHealthService` all return structured provider lists directly from TypeORM queries. No generative step is involved for "find hospitals near me" or "list clinics in Tunja" queries.
+  </Card>
+</CardGroup>
+
+---
+
+## Why OpenRouter
+
+Using OpenRouter rather than a direct model API offers three concrete advantages for this project:
+
+| Benefit | Detail |
+|---|---|
+| **No vendor lock-in** | The `OPENROUTER_MODEL` environment variable is all that needs to change to switch from LLaMA to Claude to Gemini. The `openai` SDK client code is identical for every model. |
+| **OpenAI-compatible API** | The same `chat.completions.create` call works across all supported models. No SDK swap, no breaking changes. |
+| **Cost flexibility** | Free-tier models (e.g. `nvidia/nemotron-3-super-120b-a12b:free`) can be used during development; production deployments can switch to a premium model by changing one env var. |
+
+---
+
+## Model Choice: Meta LLaMA 3.1 70B Instruct
+
+The default model is `meta-llama/Meta-Llama-3.1-70B-Instruct`. According to the project's CRISP-ML documentation, this model was selected for two reasons:
+
+<CardGroup cols={2}>
+  <Card title="Response latency" icon="stopwatch">
+    The 70B Instruct variant hits the project's target of under 3 seconds for typical RAG prompts. Larger frontier models introduce additional latency that degrades the conversational UX on mobile Telegram clients.
+  </Card>
+  <Card title="Spanish health domain quality" icon="language">
+    LLaMA 3.1 70B Instruct performs well on Spanish-language text and handles medical terminology, epidemiological phrasing, and Colombian regional context without requiring fine-tuning. Its instruction-following reliability is critical for the "respond only from the context block" RAG constraint.
+  </Card>
+</CardGroup>
+
+<Warning>
+  If you switch to a model that does not reliably follow system instructions (e.g. a base model rather than an instruct variant), the RAG constraint may be ignored and the bot could generate hallucinated statistics. Always use an instruct or chat-tuned model variant.
+</Warning>
+
+---
+
+## Composite Risk Scoring (ML Layer)
+
+For predictive queries, `PredictiveQuestionsService` orchestrates three services that run entirely without the LLM:
+
+```
+MlPredictionService      → Composite risk score (BAJO / MEDIO / ALTO / CRÍTICO)
+AdvancedPredictionService → Holt-Winters-inspired time-series projection
+EarlyWarningService       → Threshold-based outbreak alert generation
+```
+
+`MlPredictionService` computes a weighted score across four dimensions sourced from the SQLite database:
+
+| Dimension | Weight | Data source |
+|---|---|---|
+| Case volume (SIVIGILA events) | 40% | `HealthEvent` table |
+| Rurality index | 20% | `HealthEvent` urban/rural columns |
+| Vaccination coverage gap | 25% | `Vaccination` table |
+| Vulnerable population share | 15% | `HealthEvent` age-group columns |
+
+The structured score output (numerical breakdown + risk level + recommendations) is formatted by `PredictiveQuestionsService.clasificarRiesgo()` and returned directly to `BotUpdate` — no LLM call is needed for risk classification. The LLM is only invoked if the user asks a follow-up open-ended question about the result.

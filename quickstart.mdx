@@ -1,47 +1,118 @@
 ---
-title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+title: "Get Started with Salud IA Bot in Minutes"
+sidebarTitle: "Quickstart"
+description: "Clone, configure, seed health data, and launch Salud IA Bot locally with these step-by-step instructions. Working bot in under 10 minutes."
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
-
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
-
-## Prerequisites
-
-Before you begin, you must have:
-
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
-
-## Get started
+This guide walks you through running Salud IA Bot on your local machine. You will clone the repository, install dependencies, configure your credentials, seed the SQLite database with Colombia's health datasets, and start the NestJS server — resulting in a fully functional Telegram bot that responds to public health queries in Spanish.
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
+
+  <Step title="Clone the Repository">
+    Clone the project from GitHub and move into the project directory:
 
     ```bash
-    npm install your-package
+    git clone https://github.com/RubenDarioGuerreroNeira/Ecosistema-IA-Colombia.git salud-ia-bot
+    cd salud-ia-bot
     ```
   </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
+
+  <Step title="Install Dependencies">
+    Install all Node.js dependencies. **Node.js 20 or later is required** — the project uses `@types/node` v20 and NestJS v11, which depend on modern Node.js APIs.
 
     ```bash
-    your-cli init
+    npm install
     ```
+
+    Key packages installed include `nestjs-telegraf`, `openai` (OpenRouter client), `better-sqlite3`, `typeorm`, `fast-xml-parser`, `joi`, and `https-proxy-agent`.
   </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
+
+  <Step title="Configure Environment">
+    Create a `.env` file in the project root by copying `.env.example`, then fill in your credentials:
 
     ```bash
-    your-cli start
+    cp .env.example .env
     ```
+
+    Open `.env` and set the following variables:
+
+    | Variable | Description |
+    |---|---|
+    | `TELEGRAM_BOT_TOKEN` | Your Telegram Bot API token — get it from [@BotFather](https://t.me/BotFather) |
+    | `OPENROUTER_API_KEY` | Your OpenRouter API key — get it from [openrouter.ai](https://openrouter.ai) |
+    | `OPENROUTER_MODEL` | OpenRouter model ID (default: `meta-llama/Meta-Llama-3.1-70B-Instruct`) |
+    | `PORT` | HTTP port for the NestJS server (default: `3000`) |
+
+    ```env
+    TELEGRAM_BOT_TOKEN=1234567890:AABBCCDDEEFFaabbccddeeff
+    OPENROUTER_API_KEY=sk-or-v1-...
+    OPENROUTER_MODEL=meta-llama/Meta-Llama-3.1-70B-Instruct
+    PORT=3000
+    ```
+
+    The app uses Joi to validate these on startup. If a required variable is missing, the process will exit immediately with a descriptive error before the bot attempts to connect.
   </Step>
+
+  <Step title="Seed the Database">
+    Before starting the bot, populate the local SQLite database (`data/salud-ia-bot.db`) with Colombia's health datasets. The seed scripts parse the raw XML files and insert them into structured tables via TypeORM.
+
+    <CodeGroup>
+
+    ```bash Seed All Datasets
+    # Seed all datasets at once (recommended for first-time setup)
+    npm run import:data
+    ```
+
+    ```bash Seed Individual Datasets
+    # Seed only the Antioquia health providers dataset
+    npm run seed:antioquia
+
+    # Seed only the PAI vaccination coverage dataset
+    npm run seed:vaccination
+    ```
+
+    </CodeGroup>
+
+    <Note>
+      The database file is created at `data/salud-ia-bot.db` relative to the project root. Once seeded, the application reads exclusively from SQLite at runtime — XML files are never re-parsed. This is what allows the app to start quickly and use minimal memory in production.
+    </Note>
+
+    <Tip>
+      In production (Render, Railway, etc.), the app reads from the pre-seeded SQLite file only — XML is never re-parsed, which greatly reduces memory usage and startup time. Commit the `data/salud-ia-bot.db` file to your deployment artifact or seed it as a build step on the hosting platform.
+    </Tip>
+  </Step>
+
+  <Step title="Start the Bot">
+    Launch the NestJS development server with hot-reload enabled:
+
+    ```bash
+    npm run start:dev
+    ```
+
+    Once you see the NestJS startup banner and no Joi validation errors, open Telegram, search for your bot by its username, and send:
+
+    ```
+    /start
+    ```
+
+    You will receive a personalized welcome message. The bot is now ready to answer public health queries.
+  </Step>
+
 </Steps>
 
-<Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
+## Example Interactions
 
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
-</Tip>
+Once the bot is running, try these queries in Telegram to exercise its core capabilities:
+
+| Query | Capability |
+|---|---|
+| `¿Cuántos casos de dengue hay en Colombia?` | SIVIGILA epidemiological lookup — returns national case counts and demographic breakdown |
+| `Graficar calidad del aire en Medellín` | Chart visualization — generates a bar/line chart image of air quality indicators |
+| `Analizar riesgo de tuberculosis en Antioquia` | Composite risk scoring — returns BAJO/MEDIO/ALTO/CRÍTICO classification with weighted dimension breakdown |
+| `Hospitales en Cali` | Local provider search — lists health centers and urgency services in Cali directly from SQLite |
+| `¿Cuáles son los eventos de salud pública más frecuentes en Colombia?` | NLP epidemiological intelligence — returns a ranked list of the most reported SIVIGILA events |
+| `Alertas tempranas de salud pública` | Early warning system — triggers `EarlyWarningService` for outbreak alert assessment |
+
+<Note>
+  All queries should be sent in Spanish. The bot is tuned for natural Colombian Spanish, including tolerance for spelling variations and regional phrasing. Queries like `"dengue en cali"` and `"casos de dengue en la ciudad de Cali"` are both handled correctly by the hybrid NLP region-detection system.
+</Note>

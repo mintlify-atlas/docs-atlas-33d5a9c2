@@ -1,20 +1,80 @@
 ---
-title: "Introduction"
-description: "Welcome to your project"
+title: "Salud IA Bot: AI-Powered Public Health Assistant for Colombia"
+sidebarTitle: "Home"
+description: "Salud IA Bot delivers real-time epidemiological data, disease risk scoring, and local provider lookups to Colombian citizens via Telegram, powered by LLaMA 3.1 and SIVIGILA data."
 ---
 
-Write a short description of your product here. What it does, who it's for, and what they can accomplish with it.
+Salud IA Bot is an intelligent public health assistant built with NestJS and Meta LLaMA 3.1 70B (via OpenRouter). It connects Colombian citizens to accurate, up-to-date health information directly through Telegram — from SIVIGILA epidemiological statistics and composite disease risk scores to regional health provider lookups and dynamic charts.
 
-<Tip>
-  Ready to make this your own? Start by editing this page. Update your `docs.json` file to customize your site. Then fill out the [Quickstart](/quickstart) page.
-</Tip>
+<CardGroup cols={2}>
+  <Card title="Introduction" icon="book-open" href="/introduction">
+    Understand the system architecture, data sources, and how the bot works end-to-end.
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Clone, configure, seed data, and have the bot running locally in minutes.
+  </Card>
+  <Card title="Configuration" icon="gear" href="/configuration">
+    All environment variables, Telegram token setup, and OpenRouter model configuration.
+  </Card>
+  <Card title="Core Features" icon="star" href="/features/public-health">
+    Explore epidemiological analytics, risk scoring, charts, mental health, and more.
+  </Card>
+</CardGroup>
 
-<Card title="Quickstart" icon="rocket" href="/quickstart">
-  This card links to the quickstart page in your project.
-</Card>
-<Card title="Components" icon="puzzle-piece" href="https://mintlify.com/docs/components">
-  Add cards, callouts, steps, tabs, and more to design and structure your pages.
-</Card>
-<Card title="Settings" icon="gear" href="https://mintlify.com/docs/organize/settings">
-  Set your site name, branding, and navigation in the `docs.json` file.
-</Card>
+## What Salud IA Bot Does
+
+Salud IA Bot serves as a bridge between Colombia's complex public health data systems and everyday citizens. Using **Retrieval-Augmented Generation (RAG)**, it injects real data from SIVIGILA, the PAI vaccination program, and air quality sensors into every AI prompt — eliminating hallucinations and ensuring responses are grounded in verified statistics.
+
+<CardGroup cols={3}>
+  <Card title="Epidemiological Analytics" icon="chart-bar" href="/features/public-health">
+    Query SIVIGILA disease data, rankings, gender/age breakdowns, and urban vs. rural comparisons.
+  </Card>
+  <Card title="Predictive Risk Scoring" icon="triangle-exclamation" href="/features/predictive-risk">
+    Composite ML scoring (BAJO → CRÍTICO) across four weighted dimensions for any disease and region.
+  </Card>
+  <Card title="Dynamic Charts" icon="chart-pie" href="/features/charts-visualization">
+    Instant bar, pie, and line charts for disease trends, air quality, and vaccination coverage.
+  </Card>
+  <Card title="Mental & Sexual Health" icon="heart" href="/features/mental-sexual-health">
+    CIE-10 mental health profiles, sexual health Q&A, and care pathway guidance.
+  </Card>
+  <Card title="Local Provider Search" icon="location-dot" href="/features/local-providers">
+    Find hospitals and clinics in Antioquia, Boyacá, Cali, and Yopal — with GPS proximity support.
+  </Card>
+  <Card title="Early Warning Alerts" icon="bell" href="/features/predictive-risk">
+    Automated epidemic threshold detection with structured outbreak notifications.
+  </Card>
+</CardGroup>
+
+## Get Started in 3 Steps
+
+<Steps>
+  <Step title="Clone & Install">
+    Clone the repository and install dependencies with `npm install`.
+  </Step>
+  <Step title="Configure Environment">
+    Set your `TELEGRAM_BOT_TOKEN` and `OPENROUTER_API_KEY` in a `.env` file. See the [Configuration guide](/configuration) for all variables.
+  </Step>
+  <Step title="Seed Data & Launch">
+    Run `npm run import:data` to populate the SQLite database, then start with `npm run start:dev`. Your bot is live on Telegram.
+  </Step>
+</Steps>
+
+## Architecture at a Glance
+
+Salud IA Bot is built on **NestJS** with a modular service architecture. Every message passes through `BotUpdate`, which routes intent to specialized services — analytics, prediction, charts, or regional lookup — before optionally calling the **LLaMA 3.1** model with an enriched RAG context.
+
+<CardGroup cols={2}>
+  <Card title="System Architecture" icon="diagram-project" href="/architecture/overview">
+    Service map, module structure, and request routing flow.
+  </Card>
+  <Card title="Data Pipeline" icon="database" href="/architecture/data-pipeline">
+    XML ingestion, SQLite migration, and TypeORM persistence strategy.
+  </Card>
+  <Card title="AI Engine" icon="microchip" href="/architecture/ai-engine">
+    OpenRouter integration, RAG prompting, and model configuration.
+  </Card>
+  <Card title="Deployment" icon="server" href="/operations/deployment">
+    Running on Render, environment variables, and production best practices.
+  </Card>
+</CardGroup>

@@ -1,0 +1,109 @@
+{
+  "projectType": "saas",
+  "projectName": "Salud IA Bot – Colombia",
+  "projectDescription": "An AI-powered public health assistant for Colombia that delivers epidemiological data, disease risk analysis, mental/sexual health guidance, and local provider lookups via Telegram, built on NestJS with LLaMA 3.1 via OpenRouter.",
+  "theme": "luma",
+  "primaryColor": "#de2850",
+  "lightColor": "#e08cac",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "configuration"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/public-health",
+              "features/mental-sexual-health",
+              "features/local-providers",
+              "features/charts-visualization",
+              "features/predictive-risk"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "architecture/overview",
+              "architecture/data-pipeline",
+              "architecture/ai-engine"
+            ]
+          },
+          {
+            "group": "Operations",
+            "pages": [
+              "operations/deployment",
+              "operations/data-seeding",
+              "operations/testing"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "Services",
+            "pages": [
+              "reference/genkit-service",
+              "reference/salud-publica-service",
+              "reference/stats-services",
+              "reference/prediction-services",
+              "reference/regional-services",
+              "reference/chart-service"
+            ]
+          },
+          {
+            "group": "Configuration & Data",
+            "pages": [
+              "reference/env-variables",
+              "reference/data-sources",
+              "reference/keywords-constants"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "AI-powered public health Q&A using Meta LLaMA 3.1 70B via OpenRouter with RAG over real SIVIGILA data",
+    "Epidemiological analytics: disease rankings, gender/age breakdowns, urban/rural comparisons",
+    "Composite risk scoring system (BAJO / MEDIO / ALTO / CRÍTICO) combining case volume, rurality, vaccination gaps, and vulnerable population",
+    "Predictive analytics with time-series forecasting (Holt-Winters) and early warning alerts",
+    "Dynamic chart generation (bar, pie, line) via QuickChart integration",
+    "Regional health provider search for Antioquia, Boyacá, Cali, and Yopal with geolocation proximity support",
+    "Mental health module with CIE-10 diagnoses and risk profiles",
+    "Sexual and reproductive health guidance with ITS/HIV prevention and care routes",
+    "Zero-hallucination bypass: Cali urgency routing answers directly from SQLite without hitting the LLM",
+    "Telegram-native UX: message splitting, location keyboard, /start and /help commands"
+  ],
+  "publicApiSurface": [
+    "GenkitService.generateResponse(prompt: string): Promise<string>",
+    "SaludPublicaService.procesarPregunta(texto: string)",
+    "SaludPublicaService.topEventos(n: number)",
+    "SaludPublicaService.procesarPreguntaCompleja(texto: string)",
+    "MlPredictionService — composite scoring: volumen(40%), ruralidad(20%), brecha_vacunacion(25%), poblacion_vulnerable(15%)",
+    "AdvancedPredictionService — time-series forecasting",
+    "EarlyWarningService — early warning threshold evaluation",
+    "ChartService.generateChartUrl(config, options)",
+    "ChartService.generateBarChart(labels, data, title)",
+    "AirQualityService — air quality indicators by municipality",
+    "MentalHealthService — CIE-10 diagnoses and statistics",
+    "SexualHealthService — sexual health Q&A and care routes",
+    "AntioquiaHealthService / CaliHealthService / BoyacaHealthService / YopalHealthService — regional provider search",
+    "YopalHealthService.findNearby(lat, lon, radiusKm) — geolocation proximity search",
+    "VaccinationService — departmental vaccination coverage",
+    "BotUpdate @Start, @Help, @On('text'), @On('location') — Telegram event handlers",
+    "npm run seed:antioquia — seed Antioquia providers into SQLite",
+    "npm run seed:vaccination — seed vaccination data into SQLite",
+    "npm run import:data — import all XML datasets into SQLite"
+  ]
+}

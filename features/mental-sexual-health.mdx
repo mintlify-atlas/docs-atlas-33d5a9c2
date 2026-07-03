@@ -1,0 +1,109 @@
+---
+title: "Mental and Sexual Health Guidance in Salud IA Bot"
+sidebarTitle: "Mental & Sexual Health"
+description: "Access CIE-10 mental health diagnostics, psychological risk profiles, sexual health Q&A, ITS/HIV prevention, and domestic violence care routes through Telegram."
+---
+
+Salud IA Bot covers two specialized health domains that are often difficult for citizens to navigate: mental health and sexual and reproductive health. Both modules load structured XML datasets at startup and respond to natural-language queries with statistics, risk profiles, and care route guidance. When structured data is available the bot answers directly; otherwise LLaMA 3.1 adds context and natural fluency to the response.
+
+<Warning>
+  Salud IA Bot provides informational guidance only. It is not a substitute for professional medical advice, diagnosis, or treatment. Always refer users to licensed healthcare providers for clinical decisions.
+</Warning>
+
+## Mental Health module
+
+The mental health module reads `Salud_Mental.xml` at startup into `MentalHealthService`. Each record maps a CIE-10 diagnostic code and description to age-bracket case counts: `menor_a_1`, `de_1_a_4`, `de_5_a_9`, `de_10_a_14`, `de_15_a_19`, `de_20_a_49`, `de_50_a_64`, `_65_y_mas`, and a `total`.
+
+### What users can ask
+
+```
+"¿Cuáles son los perfiles de riesgo en salud mental?"
+→ Returns risk profile breakdown by life cycle (niños, adolescentes, jovenes, adultos, mayores)
+   for the most prevalent CIE-10 diagnoses
+
+"Graficar diagnósticos de salud mental"
+→ Triggers ChartService to render a bar chart of top diagnoses by total cases
+
+"Muéstrame un gráfico de depresión y ansiedad"
+→ Calls getComparisonBetweenDiagnoses() then generates a comparative chart
+```
+
+### Key service methods
+
+`MentalHealthService` provides a layered search strategy that prioritizes precision over recall:
+
+<Steps>
+  <Step title="Exact match">
+    `getStatsForDiagnosis(query)` first checks for an exact match against `diagnostico_ingreso` or `codigo_dx_ingreso` after normalization.
+  </Step>
+  <Step title="Token-scored candidate search">
+    `findDiagnosisInText(text)` tokenizes the query and scores each diagnosis by how many tokens overlap, returning the highest-scoring candidate. A full phrase match in the query scores 2000; a partial inclusion scores 1400+.
+  </Step>
+  <Step title="Life-cycle aggregation">
+    `getTopByLifeCycle(cycle, limit)` groups the eight age fields into five life-cycle buckets and returns the diagnoses with the most cases in the requested cycle.
+
+    | Life cycle key | Underlying age fields |
+    |---|---|
+    | `niños` | `menor_a_1`, `de_1_a_4`, `de_5_a_9` |
+    | `adolescentes` | `de_10_a_14`, `de_15_a_19` |
+    | `jovenes` | `de_15_a_19`, `de_20_a_49` |
+    | `adultos` | `de_20_a_49`, `de_50_a_64` |
+    | `mayores` | `_65_y_mas` |
+  </Step>
+  <Step title="Risk profile">
+    `getRiskProfileByDiagnosis(diagName)` returns the full life-cycle distribution for a single diagnosis, enabling risk profile summaries per condition.
+  </Step>
+</Steps>
+
+### Statistical outputs
+
+`getAgeDistribution()` aggregates totals across all diagnoses for every age bracket, providing a national picture of the age profile of mental health hospitalizations. `getTopDiagnoses(limit)` returns the most prevalent CIE-10 diagnoses by total case count, useful for chart generation.
+
+---
+
+## Sexual and Reproductive Health module
+
+The sexual health module answers questions from `Salud_sexual_-_preguntas.xml`, a curated dataset of frequently asked questions covering:
+
+- **Reproductive rights** and access to services
+- **Contraception methods** and correct usage
+- **ITS/HIV prevention**: transmission routes, testing, treatment access
+- **Gender violence care routes**: step-by-step guidance on how to access attention in cases of sexual or domestic violence in specific Colombian cities
+
+### Example queries
+
+```
+"¿Cómo acceder a una ruta de atención en violencia de género en Cali?"
+→ Returns the step-by-step care route for gender violence cases in Cali
+
+"Información sobre prevención de ITS"
+→ Returns Q&A entries about ITS prevention, transmission, and testing
+```
+
+`SexualHealthService` classifies incoming queries using the `Intencion` enum, which maps detected patterns to topic clusters (derechos, anticonceptivos, its_vih, violencia_genero, etc.). The matched intent then filters the XML question bank for the most relevant entries, which are passed as context to LLaMA 3.1 for a natural-language formatted response.
+
+---
+
+## Emergency protocols
+
+`emergency-protocols.ts` contains pre-defined structured protocols for critical situations that require immediate action before reaching a health facility:
+
+<CardGroup cols={3}>
+  <Card title="Snake bite" icon="snake">
+    Step-by-step first-aid protocol for accidental ophidic events (`ACCIDENTE OFÍDICO`), including what to do and what to avoid.
+  </Card>
+  <Card title="Medical emergencies" icon="truck-medical">
+    General medical emergency protocol covering loss of consciousness, chest pain, and respiratory distress.
+  </Card>
+  <Card title="Urgent care guidance" icon="hospital">
+    Guidance on when to seek immediate emergency room care versus a scheduled appointment.
+  </Card>
+</CardGroup>
+
+These protocols are returned verbatim from the structured dataset — LLaMA 3.1 is not involved in generating first-aid instructions, ensuring that safety-critical steps are never altered by the model.
+
+---
+
+## LLaMA 3.1 augmentation
+
+For both mental and sexual health modules, structured data from the XML datasets is always injected as context into the LLaMA 3.1 prompt via the RAG pattern. The model's role is to format and explain the structured findings in clear, empathetic Spanish — not to generate statistics or clinical facts from parametric memory. This means the numbers are always real, but the prose is always fluent.

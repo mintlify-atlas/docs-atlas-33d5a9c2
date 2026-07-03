@@ -1,0 +1,130 @@
+---
+title: "Local Health Provider Search by Region"
+sidebarTitle: "Local Providers"
+description: "Find hospitals, clinics, and health centers in Antioquia, Boyacá, Cali, and Yopal. Supports service filters, complexity levels, GPS proximity search, and urgency detection."
+---
+
+Salud IA Bot includes a regional provider directory covering four areas of Colombia: Antioquia, Boyacá, Cali, and Yopal. Each region has its own XML dataset loaded into SQLite at startup. Queries are fully handled in natural language — users do not need to know provider names, addresses, or complexity levels in advance.
+
+<Tip>
+  Yopal proximity search works with any Telegram-compatible client that supports the location sharing button. Make sure location permissions are enabled in your Telegram app.
+</Tip>
+
+## Covered regions
+
+| Region | Data source | Notable feature |
+|---|---|---|
+| **Antioquia** | XML → SQLite | Text search across hospitals, clinics, municipalities |
+| **Boyacá** | XML → SQLite | Text search including Tunja and other municipalities |
+| **Cali** | `SERVICIOS_OFERTADOS_RED_DE_SALUD_DEL_CENTRO_ESE_POR_SEDE_CALI.xml` | 8-step NLP routing, zero-hallucination fast path |
+| **Yopal** | `Centros_de_salud_Yopal._.xml` | GPS proximity search with Haversine formula |
+
+---
+
+## Cali — zero-hallucination direct routing
+
+The Cali module implements a special fast path through `CaliHealthService.processCaliQuery(text)`. NLP detects the user's intent and routes the query to the right data method without calling the LLM. Because the response comes entirely from the SQLite-backed dataset, the hallucination rate for Cali provider queries is **0%**.
+
+The routing pipeline follows eight ordered detection steps:
+
+<Steps>
+  <Step title="Knowledge query">
+    Patterns like `"¿qué sabes de Cali?"` or `"servicios de salud en Cali"` return a formatted menu of available question categories via `getAvailableQuestions()`.
+  </Step>
+  <Step title="Urgency / emergency detection">
+    Any query containing `urgencia`, `emergencia`, `24 horas`, or `atención inmediata` triggers `getEmergencyServices()`, which filters providers whose `grupo` or `servicio` field includes these keywords.
+  </Step>
+  <Step title="Categories and groups">
+    Queries asking for `categorías`, `grupos`, or `servicios disponibles` return the full category list from `getGruposDisponibles()` with service counts per category.
+  </Step>
+  <Step title="Statistics and summary">
+    Patterns like `cuántos`, `resumen`, or `total` return `getKnowledgeSummary()` — total sedes, total services, top sedes by service count, and top service groups.
+  </Step>
+  <Step title="Specific sede lookup">
+    The query is matched against the list of all unique sede names. If a sede name is found inside the query string, `formatSedeDetails(sedeName)` returns address, phone, and up to 10 services for that sede.
+  </Step>
+  <Step title="Hospital / clinic filter">
+    Terms like `hospital` or `clínica` filter `providers` where sede, grupo, or servicio fields contain these words.
+  </Step>
+  <Step title="Specific service search">
+    A hardcoded list of services — `odontologia`, `fisioterapia`, `laboratorio`, `radiologia`, `psicologia`, `ginecologia`, `farmacia`, `vacunacion`, and more — triggers `searchByService(servicioMatch)`.
+  </Step>
+  <Step title="General fallback">
+    Any remaining query runs `searchProviders(text)` across all indexed fields (ciudad, sede, servicio, grupo, dirección) using tokenized matching with stop-word filtering.
+  </Step>
+</Steps>
+
+### Example Cali queries
+
+```
+"¿Dónde atienden urgencias en Cali?"
+→ Returns up to 5 unique urgency/emergency providers with address and phone
+
+"Sedes de alta complejidad en Cali"
+→ Filters providers by complejidad field matching 'alta'
+
+"Servicio de odontología en Cali"
+→ Returns sedes offering odontología with address and phone
+
+"Sede Alfonso López Cali"
+→ Returns full service portfolio for that specific sede
+```
+
+---
+
+## Yopal — GPS proximity search
+
+Yopal is the only region with live geolocation support. The flow is coordinated between `BotUpdate` and `YopalHealthService`:
+
+<Steps>
+  <Step title="Intent detection">
+    The bot detects proximity phrases such as `"centros de salud cerca de mí"`, `"prestadores cercanos"`, or `"cerca de mi ubicación"` using `isNearbyLocationQuery(text)`.
+  </Step>
+  <Step title="Location keyboard">
+    `requestLocationForNearbyProviders(ctx)` sends a Telegram reply keyboard with `request_location: true`, displaying a "Compartir Ubicación" button to the user.
+  </Step>
+  <Step title="Location event handler">
+    When the user taps the button, Telegram sends a `location` update. The `@On('location') onLocation(ctx)` handler in `BotUpdate` receives the GPS coordinates.
+  </Step>
+  <Step title="Haversine proximity query">
+    `YopalHealthService.findNearby(lat, lon, radiusKm)` computes the distance from the user's coordinates to every provider with valid geocoordinates using the Haversine formula (Earth radius = 6371 km). Default search radius is **5 km**.
+  </Step>
+  <Step title="Sorted results">
+    Providers are filtered to those within the radius, sorted by ascending distance, and returned as a formatted list with name, address, phone, and distance in km.
+  </Step>
+</Steps>
+
+`YopalHealthService` also includes coordinate normalization logic (`normalizeCoordinates`) that handles common data quality issues in the open dataset — such as coordinates stored as integers without decimal points — by detecting string length and inserting the decimal separator at the correct position. Valid coordinates for Yopal/Casanare are validated against geographic bounds (lat 4–6, lon −70 to −74).
+
+### Additional Yopal search capabilities
+
+Beyond proximity, Yopal supports:
+
+- **Category classification**: `classifyProvider(entityName)` assigns each provider to categories like `EPS`, `HOSPITAL/CLINICA`, `ODONTOLOGIA`, `LABORATORIO`, `RADIOLOGIA/DIAGNOSTICO`, `OPTICA/OFTALMOLOGIA`, `TRANSPORTE/AMBULANCIA`, and `FARMACIA/OXIGENO` based on keywords in the entity name.
+- **24-hour and emergency providers**: `getProvidersBySchedule('24h')` and `getEmergencyProviders()` filter by keywords like `24 HORAS`, `URGENCIA`, `VITAL`, and `EMERGENCIA` in the entity name.
+- **Condition-based suggestion**: `suggestProvidersForCondition(condition)` maps conditions like `diabetes`, `embarazo`, and `fractura` to relevant provider categories.
+- **Fuzzy search**: `jaroWinkler(s1, s2)` similarity scoring handles typos and partial name matches with a threshold of 0.7–0.8.
+
+---
+
+## Antioquia and Boyacá text search
+
+For Antioquia and Boyacá, queries are resolved through text-based search across hospital and clinic records. Users can ask by city, municipality, or service type:
+
+```
+"Hospitales en Tunja"
+→ Filters providers in Boyacá matching 'tunja' in municipality/city fields
+
+"Clínicas en Medellín"
+→ Filters providers in Antioquia matching 'medellin' in location fields
+```
+
+---
+
+## Region detection logic
+
+`BotUpdate` determines which regional service to call by checking static lists before resorting to pattern matching:
+
+- **Static lists**: `DEPARTMENTS` (all Colombian departments), `CAPITALS` (department capitals), and `MAJOR_VALLE_TOWNS` (key municipalities in Valle del Cauca including Cali) are checked first.
+- **NLP regex fallback**: Patterns like `"en [region]"` and `"de [region]"` are extracted from the query text to identify the target region when it is not found in the static lists.
+- **Keyword override**: Explicit mentions of `"Cali"`, `"Yopal"`, `"Antioquia"`, or `"Boyacá"` in the query always route to the corresponding service regardless of other content.

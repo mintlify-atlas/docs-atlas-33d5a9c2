@@ -1,0 +1,159 @@
+---
+title: "Configure Salud IA Bot: Environment and Settings"
+sidebarTitle: "Configuration"
+description: "Complete reference for all environment variables, Telegram bot setup, OpenRouter model selection, and optional proxy configuration for Salud IA Bot."
+---
+
+Salud IA Bot is configured entirely through environment variables, validated at startup by a Joi schema defined in `AppModule`. This page documents every supported variable, explains how to obtain the required credentials, and shows the complete `.env` file format.
+
+## Environment Variables
+
+### Required
+
+<ParamField body="TELEGRAM_BOT_TOKEN" type="string" required>
+  The Telegram Bot API token issued by [@BotFather](https://t.me/BotFather). This token authenticates the NestJS server against the Telegram Bot API and identifies which bot receives updates.
+
+  **Example:** `1234567890:AABBCCDDEEFFaabbccddeeff-GGHHIIJJKKll`
+</ParamField>
+
+<ParamField body="OPENROUTER_API_KEY" type="string" required>
+  API key for [OpenRouter.ai](https://openrouter.ai). Used by `GenkitService` to authenticate all chat completion requests to the LLaMA model. The key is passed directly to the OpenAI-compatible SDK with `baseURL` set to `https://openrouter.ai/api/v1`.
+
+  **Example:** `sk-or-v1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
+</ParamField>
+
+### Optional
+
+<ParamField body="OPENROUTER_MODEL" type="string" default="meta-llama/Meta-Llama-3.1-70B-Instruct">
+  The OpenRouter model identifier used for all AI completions. Any model available on OpenRouter can be substituted here — the only requirement is compatibility with the OpenAI Chat Completions API format.
+
+  **Default:** `meta-llama/Meta-Llama-3.1-70B-Instruct`
+
+  **Example alternatives:**
+  - `meta-llama/Meta-Llama-3.1-8B-Instruct` — faster, lower cost, slightly less capable
+  - `nvidia/nemotron-3-super-120b-a12b:free` — free tier model for testing
+</ParamField>
+
+<ParamField body="PORT" type="number" default="3000">
+  The HTTP port on which the NestJS server listens. Useful when deploying to a platform (Render, Railway, Fly.io) that injects a `PORT` environment variable automatically.
+
+  **Default:** `3000`
+</ParamField>
+
+<ParamField body="TELEGRAM_PROXY_URL" type="string">
+  An HTTP proxy URL used to route all Telegram API calls through an intermediate proxy. Useful on hosting providers where outbound connections to `api.telegram.org` are blocked or restricted. The proxy is applied via `https-proxy-agent` in the `TelegrafModule` factory.
+
+  **Format:** `http://user:password@host:port`
+
+  **Example:** `http://myuser:mypassword@proxy.example.com:8080`
+</ParamField>
+
+<ParamField body="TELEGRAM_API_TIMEOUT" type="number" default="30000">
+  Timeout in milliseconds for Telegram API calls. Increase this value if you are experiencing timeout errors on slow networks or when the bot sends large batches of fragmented messages.
+
+  **Default:** `30000` (30 seconds)
+
+  **Example:** `60000` (60 seconds, as suggested in `.env.example`)
+</ParamField>
+
+<ParamField body="OPENROUTER_BASE_URL" type="string" default="https://openrouter.ai/api/v1">
+  The base URL for the OpenRouter API. Override this only if you are routing OpenRouter traffic through a custom proxy or a self-hosted OpenAI-compatible gateway.
+
+  **Default:** `https://openrouter.ai/api/v1`
+</ParamField>
+
+---
+
+## Joi Validation
+
+<Note>
+  The app uses **Joi** to validate all environment variables at startup via NestJS `ConfigModule`. If a required variable (`TELEGRAM_BOT_TOKEN` or `OPENROUTER_API_KEY`) is missing or empty, the process will exit immediately with a clear validation error message — it will never start in a misconfigured state. Optional variables with defaults are automatically populated by Joi, so you do not need to specify them in `.env` unless you want non-default values.
+</Note>
+
+The validation schema (from `src/app.module.ts`) is:
+
+```typescript
+Joi.object({
+  TELEGRAM_BOT_TOKEN: Joi.string().required(),
+  OPENROUTER_API_KEY: Joi.string().required(),
+  OPENROUTER_MODEL: Joi.string().default('meta-llama/Meta-Llama-3.1-70B-Instruct'),
+  OPENROUTER_BASE_URL: Joi.string().default('https://openrouter.ai/api/v1'),
+  PORT: Joi.number().default(3000),
+  TELEGRAM_PROXY_URL: Joi.string().optional().allow(''),
+  TELEGRAM_API_TIMEOUT: Joi.number().default(30000),
+})
+```
+
+---
+
+## Complete `.env` Example
+
+```env
+# ── Required ──────────────────────────────────────────────────────
+TELEGRAM_BOT_TOKEN=1234567890:AABBCCDDEEFFaabbccddeeff
+OPENROUTER_API_KEY=sk-or-v1-...
+
+# ── Optional (shown with defaults) ───────────────────────────────
+OPENROUTER_MODEL=meta-llama/Meta-Llama-3.1-70B-Instruct
+PORT=3000
+
+# ── Optional proxy (uncomment if needed) ─────────────────────────
+# TELEGRAM_PROXY_URL=http://user:password@host:port
+# TELEGRAM_API_TIMEOUT=60000
+```
+
+---
+
+## Getting Your Credentials
+
+### Telegram Bot Token
+
+<Steps>
+  <Step title="Open Telegram and find BotFather">
+    Open the Telegram app on any device. In the search bar, type `@BotFather` and open the official verified account (blue checkmark).
+  </Step>
+  <Step title="Create a new bot">
+    Send the command `/newbot`. BotFather will prompt you for:
+    - **A display name** for your bot (e.g., `Salud IA Colombia`)
+    - **A username** ending in `bot` (e.g., `saludiacolombia_bot`)
+  </Step>
+  <Step title="Copy your token">
+    After confirming the username, BotFather replies with a message containing your bot token in the format `1234567890:ABCDEF...`. Copy this value and set it as `TELEGRAM_BOT_TOKEN` in your `.env` file.
+  </Step>
+</Steps>
+
+<Warning>
+  Your bot token grants full control over the bot. Never commit it to version control or expose it in client-side code. Use environment variables or a secrets manager at all times.
+</Warning>
+
+### OpenRouter API Key
+
+<Steps>
+  <Step title="Sign up at OpenRouter">
+    Go to [openrouter.ai](https://openrouter.ai) and create a free account. OpenRouter provides access to dozens of LLM providers, including Meta LLaMA 3.1, under a single unified API.
+  </Step>
+  <Step title="Navigate to API Keys">
+    Once logged in, open the **Keys** section from the top navigation or your account dashboard.
+  </Step>
+  <Step title="Create a new key">
+    Click **Create Key**, give it a descriptive name (e.g., `salud-ia-bot-local`), and copy the generated key immediately — it will not be shown again in full.
+  </Step>
+  <Step title="Add credits (if needed)">
+    For the default model (`meta-llama/Meta-Llama-3.1-70B-Instruct`), OpenRouter charges per token. Add credits from the **Credits** section. Alternatively, set `OPENROUTER_MODEL` to a free-tier model like `nvidia/nemotron-3-super-120b-a12b:free` for zero-cost testing.
+  </Step>
+</Steps>
+
+---
+
+## Retry and Fault Tolerance
+
+`GenkitService` implements automatic retry logic for transient OpenRouter errors. On HTTP `429` (rate limit) or `503` (service unavailable) responses, the service retries up to **3 times** with exponential backoff (1 s, 2 s, 4 s). If all retries are exhausted, the error is surfaced to the caller and logged.
+
+```typescript
+// From src/bot/genkit.service.ts
+const MAX_RETRIES = 3;
+// Retries on: error.status === 429 || error.status === 503
+// Backoff: Math.pow(2, attempt) * 1000  →  1s, 2s, 4s
+```
+
+No additional configuration is required to enable this behavior — it is active by default for all AI calls.

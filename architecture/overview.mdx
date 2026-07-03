@@ -1,0 +1,228 @@
+---
+title: "Salud IA Bot System Architecture and Module Design"
+sidebarTitle: "Overview"
+description: "How Salud IA Bot's NestJS modules, services, and Telegram handlers are organized — from message routing through intent detection to AI response generation."
+---
+
+Salud IA Bot is structured as a layered NestJS application where every incoming Telegram message travels through a well-defined pipeline: from the bot controller at the top, through a set of specialized domain services in the middle, down to a SQLite database and external APIs at the base. This separation ensures that each layer has a single responsibility and that new regions or health domains can be added without touching unrelated code.
+
+## Layered Architecture
+
+<CardGroup cols={3}>
+  <Card title="Bot Layer" icon="robot">
+    `BotUpdate` — the single NestJS-Telegraf `@Update()` controller. Receives all Telegram events (`@Start`, `@Help`, `@On('text')`, `@On('location')`) and dispatches them to the correct domain service.
+  </Card>
+  <Card title="Services Layer" icon="gears">
+    Specialized domain services for public health, mental health, sexual health, regional providers, air quality, predictive analytics, and chart generation. Each service owns its own query logic.
+  </Card>
+  <Card title="Data Layer" icon="database">
+    TypeORM repositories backed by `better-sqlite3`. All persistent data lives in `data/salud-ia-bot.db`. External calls are limited to OpenRouter (AI) and QuickChart (graphs).
+  </Card>
+</CardGroup>
+
+## Module Structure
+
+The application is bootstrapped through three NestJS modules that compose the full feature set.
+
+### AppModule
+
+The root module. It wires together the configuration validator, the Telegram client, the database connection, and the bot feature module.
+
+```typescript
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validationSchema: Joi.object({
+        TELEGRAM_BOT_TOKEN: Joi.string().required(),
+        OPENROUTER_API_KEY: Joi.string().required(),
+        OPENROUTER_MODEL: Joi.string().default(
+          'nvidia/nemotron-3-super-120b-a12b:free',
+        ),
+        OPENROUTER_BASE_URL: Joi.string().default(
+          'https://openrouter.ai/api/v1',
+        ),
+        PORT: Joi.number().default(3000),
+        TELEGRAM_PROXY_URL: Joi.string().optional().allow(''),
+        TELEGRAM_API_TIMEOUT: Joi.number().default(30000),
+      }),
+    }),
+    TelegrafModule.forRootAsync({ ... }), // token + optional proxy
+    DatabaseModule,
+    BotModule,
+  ],
+})
+export class AppModule {}
+```
+
+`ConfigModule` is set to `isGlobal: true`, making the validated environment values available in every provider without re-importing the module. Joi ensures the application fails fast on startup if `TELEGRAM_BOT_TOKEN` or `OPENROUTER_API_KEY` are missing.
+
+### BotModule
+
+Registers the `BotUpdate` controller plus all companion services that `BotUpdate` depends on directly. It also imports `StatsModule`, `DataModule`, and `DatabaseModule` to give `BotUpdate` access to TypeORM repositories and pre-built query services.
+
+```typescript
+@Module({
+  imports: [StatsModule, DataModule, DatabaseModule, CacheModule.register(), ConfigModule.forRoot()],
+  providers: [
+    BotUpdate,
+    GenkitService,
+    UserService,
+    IngestaDatosService,
+    PredictiveQuestionsService,
+    AirQualityQuestionsService,
+    SaludAnaliticaService,
+    AntioquiaHealthService,
+    AntioquiaQuestionsService,
+  ],
+  exports: [IngestaDatosService, SaludAnaliticaService, DataModule],
+})
+export class BotModule {}
+```
+
+### DataModule
+
+Handles TypeORM entity registration. All eight entities — `BoyacaProvider`, `AntioquiaProvider`, `CaliProvider`, `YopalProvider`, `Vaccination`, `MentalHealth`, `SexualHealth`, and `HealthEvent` — are declared here via `TypeOrmModule.forFeature([...])`. Every domain service that needs a repository is also provided and exported from this module so `BotModule` can consume them without re-declaring the entities.
+
+---
+
+## BotUpdate Event Handlers
+
+`BotUpdate` is decorated with `@Update()` from `nestjs-telegraf` and exposes four entry points for all user interactions:
+
+<Steps>
+  <Step title="@Start()">
+    Fires when a user sends `/start`. Calls `sendPersonalizedGreeting()`, which renders a time-aware greeting ("Buenos días / Buenas tardes / Buenas noches"), addresses the user by their Telegram first name, and displays the full capabilities menu. `UserService.markAsGreeted()` records the interaction so subsequent sessions receive a shorter greeting.
+  </Step>
+  <Step title="@Help()">
+    Fires on `/help`. Assembles eight separate Markdown sections (public health, mental health, sexual health, provider search, predictions, charts, air quality, vaccination) and sends each through `sendLongMessage()` to respect Telegram's message-length limit.
+  </Step>
+  <Step title="@On('text')">
+    The main dispatcher for all free-text user messages. Runs up to 15 prioritized handler checks in sequence — the first handler that returns `true` short-circuits the chain. See the intent routing section below for the full priority order.
+  </Step>
+  <Step title="@On('location')">
+    Fires when the user taps the "Enviar ubicación" keyboard button. Reads `latitude` and `longitude` from the Telegram update, checks `userState` for a pending `provider_search_location` intent, then calls `YopalHealthService.findNearby(lat, lon, radiusKm)` with a default radius of 5 km. Returns up to five nearby providers formatted with address and phone number.
+  </Step>
+</Steps>
+
+---
+
+## Intent Routing in `@On('text')`
+
+Every free-text message enters a sequential priority chain. The first handler that claims the message stops the chain; unmatched messages fall through to the `GenkitService` AI fallback.
+
+| Priority | Trigger condition | Handler / Service |
+|---|---|---|
+| 0 | "¿Qué puedes graficar?", "¿Qué riesgos puedes predecir?" | `handleServiceCapabilitiesQuery` — returns capability listings without querying the LLM |
+| 1 | Structural counts / list queries | `handleStructuralDataQuery` → `SaludPublicaQuestionsService` |
+| 2 | Mental health diagnoses, CIE-10 profiles | `MentalHealthQuestionsService.handleMentalHealthQuery` |
+| 2.5 | SIVIGILA rankings, gender/age breakdowns | `handleSaludPublicaQuestions` → `SaludPublicaQuestionsService` |
+| 3.5 | predicción, pronóstico, alertas tempranas, clasificar riesgo | `handleNewPredictiveServices` → `PredictiveQuestionsService` |
+| 4 | `GRAPHIC_KEYWORDS` (graficar, gráfico, chart) | `handleChartQuery` → `ChartQueryService` / `GraphicsQuestionsService` |
+| 5 | `GREETING_REGEX` match | `handleGreeting` — personalized welcome, skipped if user already greeted |
+| 6 | Mentions "cali" | `handleServiceCali` → `CaliHealthService` (urgency detection, zero-LLM bypass) |
+| 6.5 | Mentions "antioquia" | `handleAntioquiaQuery` → `AntioquiaQuestionsService` |
+| 7 | Provider search keywords | `handleProviderSearch` → `SaludPublicaQuestionsService` |
+| 8 | `YOPAL_KEYWORDS` | `handleYopalQuery` → `YopalQuestionsService` |
+| 9 | predecir riesgo / predecir casos | `handlePrediction` → `PredictionService` |
+| 10 | calidad del aire, aire, `ENVIRONMENTAL_KEYWORDS` | `handleAirQualityQuery` → `AirQualityService` |
+| 11 | General stats context | `StatsService.getSummary` — if response contains `BYPASS_MARKERS`, reply directly |
+| 12 | Sexual health keywords | `handleSexualHealthQuery` → `SexualHealthService` |
+| 13 | Riesgo + disease name | `handleMLClassification` → `PredictiveQuestionsService.clasificarRiesgo` |
+| 14 | Named public health event | `handleSaludPublica` → `SaludPublicaService.procesarPregunta` |
+| 15 | Everything else | `handleGeneralQuery` → `GenkitService.generateResponse` (RAG-augmented) |
+
+---
+
+## Message Length Management
+
+Telegram enforces a maximum message length of 4,096 characters. Salud IA Bot uses a conservative internal constant of `MAX_MESSAGE_LENGTH = 4000` to leave a small buffer. All responses are passed through `sendLongMessage()` before being sent:
+
+```typescript
+const MAX_MESSAGE_LENGTH = 4000;
+
+private async sendLongMessage(
+  ctx: Context,
+  text: string,
+  options: { parse_mode?: 'Markdown' | 'MarkdownV2' | 'HTML' } = {},
+): Promise<void> {
+  if (text.length <= MAX_MESSAGE_LENGTH) {
+    await ctx.reply(text, options);
+    return;
+  }
+  // Split on the last newline before the 4000-char boundary
+  let currentPosition = 0;
+  while (currentPosition < text.length) {
+    let endPosition = currentPosition + MAX_MESSAGE_LENGTH;
+    if (endPosition < text.length) {
+      const lastNewline = text.lastIndexOf('\n', endPosition);
+      if (lastNewline > currentPosition) {
+        endPosition = lastNewline;
+      }
+    }
+    await ctx.reply(text.substring(currentPosition, endPosition), options);
+    currentPosition = endPosition;
+  }
+}
+```
+
+Splitting on `\n` boundaries preserves Markdown list formatting across message fragments and prevents mid-word cuts in formatted output.
+
+---
+
+## User Session Management
+
+`BotUpdate` maintains an in-memory `Map<number, UserState>` keyed by Telegram user ID. A `UserState` holds an `intent` string and an optional `data` payload:
+
+```typescript
+interface UserState {
+  intent: string;
+  data?: unknown;
+}
+private userState = new Map<number, UserState>();
+```
+
+This enables multi-turn flows such as:
+
+- **Location request**: user asks for nearby providers → bot sets intent `provider_search_location` → user shares GPS → `@On('location')` handler reads the pending intent and calls `YopalHealthService.findNearby()`.
+- **Region disambiguation**: user asks about a disease without specifying a region → bot prompts for a department → next short text message is caught by `handleConversationContinuity()` and resumes the original intent.
+
+`UserService` (injected from the database layer) provides a persistent greeted-state tracker so the bot sends a full welcome only on the first interaction, then a shorter greeting on repeat visits.
+
+---
+
+## Service Inventory
+
+| Service | Purpose |
+|---|---|
+| `GenkitService` | OpenRouter / LLaMA 3.1 AI client with exponential-backoff retry |
+| `UserService` | Tracks per-user greeted state across sessions |
+| `StatsService` | Aggregates summary context from multiple data sources |
+| `SaludPublicaService` | SIVIGILA NLP engine — rankings, comparatives, urban/rural, age/gender breakdowns |
+| `SaludPublicaQuestionsService` | Intent classifier for structured public health queries |
+| `SaludAnaliticaService` | RAG orchestrator — merges SIVIGILA, vaccination, and air quality into prompts |
+| `HealthDataService` | Low-level TypeORM queries on the `HealthEvent` table |
+| `HealthStatsService` | Statistical helpers (ranking, time series projection) |
+| `MentalHealthService` | CIE-10 diagnosis search and profile generation |
+| `MentalHealthQuestionsService` | Intent router for mental health queries |
+| `SexualHealthService` | Keyword search over the sexual health Q&A dataset |
+| `AirQualityService` | Reads air quality indicators from SQLite by municipality |
+| `AirQualityQuestionsService` | Formats air quality capability listings and responses |
+| `VaccinationService` | PAI vaccination coverage queries by department |
+| `YopalHealthService` | Provider search with Haversine distance calculation |
+| `YopalQuestionsService` | Intent classifier for Yopal-specific queries |
+| `CaliHealthService` | Zero-LLM urgency and service detection for Cali providers |
+| `AntioquiaHealthService` | Provider search for Antioquia municipalities |
+| `AntioquiaQuestionsService` | Intent classifier for Antioquia-specific queries |
+| `BoyacaHealthService` | Provider search for Boyacá municipalities |
+| `ChartService` | Builds QuickChart URLs for bar, pie, and line charts |
+| `ChartQueryService` | Detects chart intent and dispatches to `ChartService` |
+| `GraphicsQuestionsService` | Returns the catalog of available chart types |
+| `PredictiveQuestionsService` | Orchestrates ML scoring, time-series forecasting, and early warnings |
+| `MlPredictionService` | Composite multidimensional risk scoring (SIVIGILA + vaccination + rurality) |
+| `AdvancedPredictionService` | Holt-Winters-inspired time series decomposition and projection |
+| `EarlyWarningService` | Threshold-based automated outbreak alert generation |
+| `DatasetBuilderService` | Normalizes and caches data tensors for ML models |
+| `PredictionService` | General risk prediction entry point |
+| `NationalHealthService` | National-level aggregated health statistics |
+| `IngestaDatosService` | Utility service for data ingestion workflows |
