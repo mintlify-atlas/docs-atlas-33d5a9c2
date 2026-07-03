@@ -1,5 +1,5 @@
 ---
-title: "Seed Health Data into SQLite for Salud IA Bot"
+title: "Seed Public Health XML Data into SQLite - Salud IA Bot"
 sidebarTitle: "Data Seeding"
 description: "How to import SIVIGILA, PAI vaccination, mental health, and regional provider XML datasets into the SQLite database using the provided seed scripts."
 ---
@@ -161,5 +161,5 @@ scp data/salud-ia-bot.db user@your-server:/app/data/salud-ia-bot.db
 For Render or Railway, copy the file to the mounted persistent disk before the first deploy (see [Deployment](/operations/deployment)).
 
 <Note>
-  Seed scripts use `ts-node` to run TypeScript directly. If you see module resolution errors such as `Cannot find module '@bot/...'` or `Cannot find module '@shared/...'`, ensure `tsconfig.json` path aliases (`@bot/*` → `src/bot/*`, `@shared/*` → `src/shared/*`) are correctly configured and that `tsconfig-paths` is available. Install it with `npm install --save-dev tsconfig-paths` and invoke the script as `ts-node -r tsconfig-paths/register scripts/import-data.ts` if aliases are needed at script level.
+  Seed scripts use `ts-node` to run TypeScript directly. If you see module resolution errors such as `Cannot find module '@bot/...'` or `Cannot find module '@shared/...'`, ensure `tsconfig.json` path aliases (`@bot/*` -> `src/bot/*`, `@shared/*` -> `src/shared/*`) are correctly configured and that `tsconfig-paths` is available. Install it with `npm install --save-dev tsconfig-paths` and invoke the script as `ts-node -r tsconfig-paths/register scripts/import-data.ts` if aliases are needed at script level.
 </Note>

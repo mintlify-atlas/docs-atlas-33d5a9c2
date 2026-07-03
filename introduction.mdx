@@ -66,6 +66,7 @@ The bot integrates four official Colombian health data domains, all pre-processe
 |---|---|---|
 | **Framework** | [NestJS](https://nestjs.com/) v11 | Modular, scalable backend architecture with dependency injection |
 | **LLM** | [Meta LLaMA 3.1 70B Instruct](https://ai.meta.com/llama/) via [OpenRouter](https://openrouter.ai) | Specialized response generation with RAG-injected public health context |
+| **AI Client** | [OpenAI SDK](https://github.com/openai/openai-node) (`openai` npm package) | OpenAI-compatible client pointed at OpenRouter's API endpoint |
 | **Bot** | [nestjs-telegraf](https://github.com/nestjs-community/nestjs-telegraf) / [Telegraf](https://telegraf.js.org/) | Telegram Bot API integration and webhook/update handling |
 | **Database** | [TypeORM](https://typeorm.io/) + [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) | Local SQLite persistence; zero XML parsing at runtime in production |
 | **Data Processing** | [fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser) + [xml2js](https://github.com/Leonidas-from-XIV/node-xml2js) | One-time migration of official XML health datasets into SQLite |

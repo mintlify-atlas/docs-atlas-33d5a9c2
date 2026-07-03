@@ -31,7 +31,7 @@ Salud IA Bot separates data ingestion from data consumption into two clearly dis
 
 ## XML Data Sources
 
-Each XML file maps to a dedicated seed script and a corresponding runtime service. The table below lists all source files documented in `DOCUMENTACION_TECNICA.md`:
+Each XML file maps to a dedicated seed script and a corresponding runtime service. The table below lists all source files verified against the `data/` directory:
 
 | XML File | Source | Content | Migration Script + Service |
 |---|---|---|---|
@@ -39,9 +39,9 @@ Each XML file maps to a dedicated seed script and a corresponding runtime servic
 | `Salud_Mental.xml` | Ministerio Salud | CIE-10 mental health diagnoses and care records | `scripts/import-data.ts` + `MentalHealthService` |
 | `Salud_sexual_-_preguntas.xml` | Internal | Sexual and reproductive health Q&A | `scripts/import-data.ts` + `SexualHealthService` |
 | `Prestadores_de_Salud_Departamento_de_Antioquia.xml` | Regions | Antioquia health providers | `scripts/seed-antioquia.ts` + `AntioquiaHealthService` |
-| `Centros_de_salud_Yopal_.xml` | Regions | Yopal health centres with GPS coordinates | `scripts/import-data.ts` + `YopalHealthService` |
+| `Centros_de_salud_Yopal._.xml` | Regions | Yopal health centres with GPS coordinates | `scripts/import-data.ts` + `YopalHealthService` |
 | `SERVICIOS_OFERTADOS_RED_DE_SALUD_DEL_CENTRO_ESE_POR_SEDE_CALI.xml` | Regions | Cali services by sede and complexity level | `scripts/import-data.ts` + `CaliHealthService` |
-| `servicios_salud_boyaca.xml` | Regions | Boyacá provider catalogue | `scripts/import-data.ts` + `BoyacaHealthService` |
+| `servicios_salud_boyaca.xml` | Regions | Boyaca provider catalogue | `scripts/import-data.ts` + `BoyacaHealthService` |
 | `Coberturas_administrativas_de_vacunación_por_departamento_20260528.xml` | PAI | Departmental vaccination coverage | `scripts/seed-vaccination.ts` + `VaccinationService` |
 | `Cobertura_de_Vacunación_PAI_en_el_Valle_del_Cauca.xml` | PAI | Valle del Cauca PAI coverage | `scripts/seed-vaccination.ts` + `VaccinationService` |
 | `DATOS_DE_VACUNACIÓN_EN_NIÑOS_Y_NIÑAS.xml` | PAI | Children's vaccination data | `scripts/seed-vaccination.ts` + `VaccinationService` |

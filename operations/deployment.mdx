@@ -1,5 +1,5 @@
 ---
-title: "Deploy Salud IA Bot to Production"
+title: "Deploy Salud IA Bot Colombia to Production - NestJS"
 sidebarTitle: "Deployment"
 description: "Step-by-step guide to building and deploying Salud IA Bot to production environments including Render, Railway, and self-hosted Node.js servers."
 ---
@@ -44,12 +44,12 @@ All required and optional configuration is read from environment variables at st
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `TELEGRAM_BOT_TOKEN` | ✅ Yes | — | Token issued by @BotFather for your Telegram bot |
-| `OPENROUTER_API_KEY` | ✅ Yes | — | API key for OpenRouter (routes requests to LLaMA 3.1) |
+| `TELEGRAM_BOT_TOKEN` | ✅ Yes | - | Token issued by @BotFather for your Telegram bot |
+| `OPENROUTER_API_KEY` | ✅ Yes | - | API key for OpenRouter (routes requests to LLaMA 3.1) |
 | `OPENROUTER_MODEL` | No | `meta-llama/Meta-Llama-3.1-70B-Instruct` | Override the LLM model slug |
 | `PORT` | No | `3000` | HTTP port exposed by the NestJS server |
-| `TELEGRAM_PROXY_URL` | No | — | HTTP/SOCKS proxy URL for restricted networks |
-| `TELEGRAM_API_TIMEOUT` | No | — | Request timeout (ms) for Telegram API calls |
+| `TELEGRAM_PROXY_URL` | No | - | HTTP/SOCKS proxy URL for restricted networks |
+| `TELEGRAM_API_TIMEOUT` | No | - | Request timeout (ms) for Telegram API calls |
 
 <Warning>
   Never commit your `TELEGRAM_BOT_TOKEN` or `OPENROUTER_API_KEY` to source control. Use environment secrets or a secrets manager in production.
@@ -61,7 +61,7 @@ Render is the recommended platform-as-a-service for Salud IA Bot because it supp
 
 <Steps>
   <Step title="Create a new Web Service">
-    Log in to [render.com](https://render.com) and click **New → Web Service**.
+    Log in to [render.com](https://render.com) and click **New -> Web Service**.
   </Step>
   <Step title="Connect your GitHub repository">
     Authorize Render to access your GitHub account and select the `Ecosistema-IA-Colombia` repository.
@@ -144,7 +144,7 @@ curl http://localhost:3000/
 
 ## Memory Considerations
 
-The application uses `better-sqlite3` (version `^12.11.1`), a synchronous, high-performance SQLite binding for Node.js. Because XML is parsed only during the one-time seed step — never at runtime — the production process has a very small startup footprint. Expected resident memory usage is approximately **150–300 MB** depending on total dataset size and the number of concurrent requests being served.
+The application uses `better-sqlite3` (version `^12.11.1`), a synchronous, high-performance SQLite binding for Node.js. Because XML is parsed only during the one-time seed step — never at runtime — the production process has a very small startup footprint. Expected resident memory usage is approximately **150-300 MB** depending on total dataset size and the number of concurrent requests being served.
 
 <Warning>
   Do NOT run `synchronize: true` in the TypeORM production configuration. The schema is managed exclusively by the seed scripts (`scripts/import-data.ts`, `scripts/seed-antioquia.ts`, `scripts/seed-vaccination.ts`). Enabling `synchronize` in production could silently drop or alter your data tables, causing permanent data loss. The production database module already enforces `synchronize: false`.

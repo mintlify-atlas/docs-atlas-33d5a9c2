@@ -1,7 +1,7 @@
 ---
 title: "SaludPublicaService: Epidemiological Analytics Engine"
 sidebarTitle: "SaludPublicaService"
-description: "SaludPublicaService processes SIVIGILA health event data to answer epidemiological queries about disease rankings, demographics, and urban/rural distribution."
+description: "SaludPublicaService parses Colombia's SIVIGILA XML for epidemiological queries on disease rankings, demographics, and urban/rural distribution."
 ---
 
 `SaludPublicaService` is the core epidemiological analytics engine of Salud IA Bot. It loads Colombia's national **SIVIGILA** surveillance dataset from an XML file on startup, aggregates records by event name, and exposes a rich set of query methods that cover rankings, demographic breakdowns, urban/rural distribution, gender analysis, and thematic categories. Because all answers come directly from structured data, **no LLM call is made** when this service returns a result — eliminating hallucination risk for factual health statistics.
@@ -53,11 +53,11 @@ Each aggregated event record exposes the following fields:
 | `rural` | `number` | Cases in rural areas |
 | `femenino` | `number` | Cases in female patients |
 | `masculino` | `number` | Cases in male patients |
-| `primera_infancia` | `number` | Age 0–4 |
-| `infancia` | `number` | Age 5–9 |
-| `adolescencia` | `number` | Age 10–14 |
-| `juventud` | `number` | Age 15–19 |
-| `adulto_j_ven` | `number` | Age 20–49 |
+| `primera_infancia` | `number` | Age 0-4 |
+| `infancia` | `number` | Age 5-9 |
+| `adolescencia` | `number` | Age 10-14 |
+| `juventud` | `number` | Age 15-19 |
+| `adulto_j_ven` | `number` | Age 20-49 |
 | `adulto_mayor` | `number` | Age 50+ |
 
 When multiple XML rows share the same event name, `aggregateEvent()` sums every numeric field so each event appears exactly once in the in-memory store.
@@ -113,7 +113,7 @@ public async buscarEventosAmbigua(nombre: string): Promise<HealthEvent[]>
 Example: `"malaria"` returns `MALARIA`, `MALARIA POR P.FALCIPARUM`, and `MALARIA POR P.VIVAX` if all are present in the dataset.
 
 <Note>
-  This method is also called by `MlPredictionService` and `AdvancedPredictionService` to locate the base event record before scoring or forecasting.
+  This method is called by both `MlPredictionService` and `AdvancedPredictionService` to locate the base event record before scoring or forecasting.
 </Note>
 
 ---
@@ -261,9 +261,11 @@ public async obtenerResumenGeneral(): Promise<{
 👥 **Distribución Sexo:** 22100 Mujeres / 23221 Hombres
 ```
 
-`HealthStatsService.getDiseaseComparison()` extends this with percentage and ratio lines:
+For richer urban/rural breakdowns with percentages and ratios, `HealthStatsService.getDiseaseComparison()` (a separate service) builds on the same raw data:
 
 ```
+--- ANÁLISIS ESTADÍSTICO: DENGUE ---
+Total de Casos: 45321
 📍 Zona Urbana: 38900 casos (85.8%)
 🏡 Zona Rural: 6421 casos (14.2%)
 📈 Relación Urbano/Rural: 6.1 veces más casos en zonas urbanas.

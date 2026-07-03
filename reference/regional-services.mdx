@@ -1,7 +1,7 @@
 ---
 title: "Regional Health Services: Providers by City and Department"
 sidebarTitle: "Regional Services"
-description: "AntioquiaHealthService, CaliHealthService, BoyacaHealthService, and YopalHealthService enable health provider search by region, service type, complexity, and GPS location."
+description: "CaliHealthService, YopalHealthService, AntioquiaHealthService, and BoyacaHealthService serve provider search by region, service type, and GPS distance."
 ---
 
 Salud IA Bot covers four Colombian regions with dedicated health-provider services. Each service ingests its region's open-data file (XML or SQLite), builds an in-memory or TypeORM-backed index, and returns zero-hallucination results directly — no LLM call is made for provider lookups. All services share the same `normalizeString()` utility for accent-insensitive comparison.
@@ -12,8 +12,8 @@ Salud IA Bot covers four Colombian regions with dedicated health-provider servic
 |---|---|---|---|
 | `CaliHealthService` | `SERVICIOS_OFERTADOS_RED_DE_SALUD_DEL_CENTRO_ESE_POR_SEDE_CALI.xml` | In-memory + TTL cache | Urgency, complexity, service type, sede name, group/category |
 | `YopalHealthService` | `Centros_de_salud_Yopal._.xml` | In-memory + TTL cache | Provider name, service type, GPS proximity (Haversine), category, schedule |
-| `AntioquiaHealthService` | `Prestadores_de_Salud_Departamento_de_Antioquia.xml` → SQLite | TypeORM + TTL cache | Municipality, provider name, sede, NIT, código de habilitación |
-| `BoyacaHealthService` | `servicios_salud_boyaca.xml` → SQLite | TypeORM | Municipality, razon social, sede name, NIT, código prestador |
+| `AntioquiaHealthService` | `Prestadores_de_Salud_Departamento_de_Antioquia.xml` -> SQLite | TypeORM + TTL cache | Municipality, provider name, sede, NIT, código de habilitación |
+| `BoyacaHealthService` | `servicios_salud_boyaca.xml` -> SQLite | TypeORM | Municipality, razon social, sede name, NIT, código prestador |
 
 ---
 
@@ -100,6 +100,7 @@ export interface YopalHealthProvider {
   municipio?: string;
   orden?: string;
   sector?: string;
+  idioma?: string;
   entidad_2?: string;      // Provider name
   gerente?: string;
   direccion?: string;
@@ -116,8 +117,12 @@ Haversine-based proximity search. Returns providers within `radiusKm` kilometres
 
 ```typescript
 findNearby(lat: number, lon: number, radiusKm: number = 5) {
+  const cacheKey = `nearby_${lat}_${lon}_${radiusKm}`;
+  const cached = this.getCached(cacheKey);
+  if (cached) return cached;
+
   const providersWithCoords = this.getProvidersWithCoords();
-  return providersWithCoords
+  const result = providersWithCoords
     .map((p) => ({
       ...p,
       distance: this.calculateDistance(lat, lon,
@@ -125,6 +130,9 @@ findNearby(lat: number, lon: number, radiusKm: number = 5) {
     }))
     .filter((p) => p.distance <= radiusKm)
     .sort((a, b) => a.distance - b.distance);
+
+  this.setCached(cacheKey, result);
+  return result;
 }
 ```
 
@@ -143,7 +151,7 @@ When a user sends `"centros de salud cerca de mí"`, `BotUpdate` detects the pro
 | `getEmergencyProviders()` | `YopalHealthProvider[]` | Providers with urgency/24h keywords |
 | `getProvidersBySchedule(schedule)` | `YopalHealthProvider[]` | Filter by `'24h'` or `'urgent'` |
 | `suggestProvidersForCondition(condition)` | `YopalHealthProvider[]` | Maps conditions (diabetes, fractura…) to specialist types |
-| `findByIdentifier(query)` | `YopalHealthProvider[]` | Token + fuzzy (Jaro-Winkler ≥ 0.8) search |
+| `findByIdentifier(query)` | `YopalHealthProvider[]` | Token + fuzzy (Jaro-Winkler >= 0.8) search |
 | `getTerritoryStats()` | stats object | Totals by category, road type, and geo coverage |
 | `answerNaturalQuestion(question)` | `Promise<{content, found}>` | Full NL intent router for Yopal queries |
 
@@ -206,7 +214,7 @@ Tries **código de habilitación** → **NIT** → full text search in that orde
 | Method | Returns | Description |
 |---|---|---|
 | `searchProviders(query, limit)` | `Promise<BoyacaProvider[]>` | Token LIKE search across municipio, razon_social, nombre_de_sede, gerente |
-| `findByIdentifier(query)` | `Promise<BoyacaProvider[]>` | codigo_prestador → codigo_habilitacion → NIT → text fallback |
+| `findByIdentifier(query)` | `Promise<BoyacaProvider[]>` | codigo_prestador -> codigo_habilitacion -> NIT -> text fallback |
 | `getMunicipios()` | `Promise<string[]>` | Distinct municipalities with providers |
 | `getHospitalCount()` | `Promise<number>` | Count of rows with "HOSPITAL" in razon_social or nombre_de_sede |
 | `getKnowledgeSummary()` | `string` | Short capability description for onboarding |

@@ -1,5 +1,5 @@
 ---
-title: "GenkitService: OpenRouter LLM Integration"
+title: "GenkitService: OpenRouter LLM API Integration for NestJS"
 sidebarTitle: "GenkitService"
 description: "GenkitService wraps the OpenAI Node SDK to call Meta LLaMA 3.1 70B via OpenRouter. Includes retry logic for transient errors and exponential backoff."
 ---
@@ -100,10 +100,10 @@ The method uses an attempt counter (`attempt = 0 … MAX_RETRIES`) and only retr
 
 | Attempt | Delay before retry | Retried? |
 |---|---|---|
-| 0 → 1 | 1 000 ms (2⁰ × 1 000) | HTTP 429 or 503 only |
-| 1 → 2 | 2 000 ms (2¹ × 1 000) | HTTP 429 or 503 only |
-| 2 → 3 | 4 000 ms (2² × 1 000) | HTTP 429 or 503 only |
-| 3 (final) | — | Error is re-thrown |
+| 0 -> 1 | 1 000 ms (2^0 x 1 000) | HTTP 429 or 503 only |
+| 1 -> 2 | 2 000 ms (2^1 x 1 000) | HTTP 429 or 503 only |
+| 2 -> 3 | 4 000 ms (2^2 x 1 000) | HTTP 429 or 503 only |
+| 3 (final) | - | Error is re-thrown |
 
 <Note>
   Non-transient errors (e.g. HTTP 401 Unauthorized, 400 Bad Request) are **not** retried. They are logged at `error` level and immediately re-thrown to the caller.

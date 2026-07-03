@@ -1,7 +1,7 @@
 ---
-title: "ChartService: Dynamic QuickChart Image Generation"
+title: "ChartService: Dynamic QuickChart Image Generation API"
 sidebarTitle: "ChartService"
-description: "ChartService generates QuickChart URLs from Chart.js config objects, supporting bar, pie, line, and doughnut charts sent directly as Telegram photo messages."
+description: "ChartService builds QuickChart URLs from Chart.js config objects for bar, pie, horizontal bar, and line charts delivered as Telegram photo messages."
 ---
 
 `ChartService` converts Chart.js configuration objects into QuickChart image URLs. Because QuickChart renders charts server-side and returns PNG images at a stable URL, charts are delivered as **Telegram photo messages** (`ctx.replyWithPhoto(url)`) — no local rendering or image storage required. Every chart variant accepts typed parameters and returns a fully-formed URL that Telegram can fetch and embed inline.

@@ -1,7 +1,7 @@
 ---
 title: "Stats Services: Health, Mental, and Vaccination Analytics"
 sidebarTitle: "Stats Services"
-description: "HealthStatsService, MentalHealthStatsService, and SexualHealthStatsService provide statistical summaries, demographic breakdowns, and CIE-10 diagnosis counts from SQLite."
+description: "HealthStatsService, MentalHealthService, and SexualHealthService deliver statistical summaries and CIE-10 diagnosis counts from local XML datasets."
 ---
 
 Salud IA Bot ships a family of analytics services that operate on structured local datasets — SIVIGILA epidemiological records, CIE-10 mental health diagnosis registries, sexual health Q&A pairs, PAI vaccination coverage, and environmental air quality readings. Each service exposes typed methods that produce formatted strings ready for Telegram rendering, bypassing the LLM entirely for deterministic fact retrieval.
@@ -17,7 +17,7 @@ Salud IA Bot ships a family of analytics services that operate on structured loc
 | `getTopDiseasesRanking()` | `Promise<string>` | `"Ranking de enfermedades con más casos"` |
 | `getGlobalGenderAnalysis()` | `Promise<string>` | `"¿En general hay más casos en mujeres u hombres?"` |
 | `getHealthKnowledgeSummary()` | `Promise<string>` | `"¿Qué datos de salud pública tienes?"` |
-| `predictNextValue(historicalData)` | `number` | Internal — used by prediction pipeline |
+| `predictNextValue(historicalData)` | `number` | Internal - used by prediction pipeline |
 
 ### `predictNextValue(historicalData: number[]): number`
 
@@ -100,17 +100,21 @@ export interface MentalHealthEvent {
 | Method | Returns | Description |
 |---|---|---|
 | `getStatsForDiagnosis(query)` | `Promise<MentalHealthEvent \| null>` | Exact then partial match on diagnosis name or CIE-10 code |
-| `getAllDiagnoses()` | `MentalHealthEvent[]` | Full list of loaded diagnoses |
-| `getTotalCases()` | `number` | Sum of `total` across all records |
-| `searchByName(name)` | `MentalHealthEvent[]` | Partial-match search by diagnosis label |
+| `getAllDiagnoses()` | `Promise<string[]>` | Array of all diagnosis label strings |
+| `searchDiagnoses(query)` | `Promise<MentalHealthEvent[]>` | Partial-match search by diagnosis label or CIE-10 code |
+| `getTopDiagnoses(limit)` | `Promise<MentalHealthEvent[]>` | Top N diagnoses by total case count (default: 5) |
+| `getTopByLifeCycle(cycle, limit)` | `Promise<MentalHealthEventWithTotal[]>` | Top diagnoses for a life-cycle group (`niños`, `adolescentes`, `jovenes`, `adultos`, `mayores`) |
+| `getAgeDistribution()` | `Promise<Record<string, number>>` | Aggregate case counts for all age brackets across all diagnoses |
+| `getRiskProfileByDiagnosis(diagName)` | `Promise<{diagnostico, total, distribucion} \| null>` | Life-cycle risk profile for a specific diagnosis |
+| `getComparisonBetweenDiagnoses(d1, d2)` | `Promise<{d1, d2} \| null>` | Side-by-side comparison of two diagnoses |
 
 <Note>
-  `getStatsForDiagnosis` prioritizes **exact** CIE-10 code or name match before falling back to partial string inclusion, avoiding ambiguous results for similar diagnoses.
+  `getStatsForDiagnosis` prioritizes **exact** CIE-10 code or name match, then calls `findDiagnosisInText()` for scored token matching, and finally falls back to substring inclusion — avoiding ambiguous results for similar diagnoses.
 </Note>
 
 ### Example query
 
-`"¿Cuántos casos de depresión hay?"` → `getStatsForDiagnosis("depresión")` → Returns the row with `diagnostico_ingreso` matching depression, including the full age breakdown for graphing with `ChartService`.
+`"¿Cuántos casos de depresión hay?"` calls `getStatsForDiagnosis("depresión")` and returns the row with `diagnostico_ingreso` matching depression, including the full age breakdown for graphing with `ChartService`.
 
 ---
 
@@ -153,20 +157,19 @@ export enum Intencion {
 |---|---|---|
 | `EMERGENCIA` | `violacion`, `abuso`, `agresion`, `acido` | Emergency protocol, referral routes |
 | `RIESGO_ITS` | `vih`, `condon`, `its`, `sexo sin proteccion` | Post-exposure prophylaxis within 72h |
-| `EMBARAZO_ADOLESCENTE` | `embarazada`, `embarazo` | SSAAJ advisory services |
-| `DERECHOS` | `derechos`, `autonomia`, `libre` | Reproductive rights |
-| `PREVENCION` | `prevenir`, `proteger`, `metodo` | Contraceptive methods |
-| `TRATAMIENTO` | `tratamiento`, `medicamento` | ITS/HIV treatment routes |
+| `EMBARAZO_ADOLESCENTE` | `embarazada`, `adolescente`, `gestante` | SSAAJ advisory services |
+| `BUSCAR_SERVICIO` | `donde`, `acudir`, `ips`, `pastillas` | Health service lookup |
+| `BUSCAR_INFORMACION` | (default fallback) | General sexual health information |
 
 ### `classifyIntent(query: string): Intencion`
 
-Applies keyword regex tests in priority order (EMERGENCIA first, then RIESGO_ITS, etc.) to classify the incoming query before invoking `searchByKeyword`.
+Applies keyword inclusion tests in priority order (EMERGENCIA first, then RIESGO_ITS, EMBARAZO_ADOLESCENTE, BUSCAR_SERVICIO, then BUSCAR_INFORMACION as the default) to classify the incoming query before invoking `searchByKeyword`.
 
 ### `searchByKeyword(query: string): Promise<SexualHealthQA[]>`
 
-Applies normalized 6-character stem matching across `pregunta`, `respuesta`, and `palabras_claves` fields. A Q&A pair matches if ≥ 70 % of the query's stemmed tokens are found in the combined text.
+Applies normalized 6-character stem matching across `pregunta`, `respuesta`, and `palabras_claves` fields. A Q&A pair matches if >= 70% of the query's stemmed tokens are found in the combined text.
 
-Pre-defined bypass responses for high-priority keywords (`vih`, `condon`, `pastillas`, `vasectomia`, `embarazada`) return a fixed, validated answer without running the general search — guaranteeing accuracy for the most sensitive topics.
+Pre-defined bypass responses for high-priority keywords (`vih`, `condon`, `pastillas`, `vasectomia`, `embarazada`, `pomeroy`) return a fixed, validated answer without running the general search — guaranteeing accuracy for the most sensitive topics.
 
 ---
 

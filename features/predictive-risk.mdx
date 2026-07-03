@@ -1,13 +1,13 @@
 ---
 title: "Predictive Risk Scoring and Early Warning System"
 sidebarTitle: "Predictive Risk"
-description: "Salud IA Bot classifies epidemic risk from BAJO to CRÍTICO using a composite ML scoring model combining SIVIGILA case volume, rurality, vaccination gaps, and vulnerable population data."
+description: "Salud IA Bot classifies epidemic risk BAJO to CRITICO using weighted SIVIGILA case volume, rurality, vaccination gaps, and vulnerable population scoring."
 ---
 
-Salud IA Bot goes beyond static data retrieval with a modular predictive subsystem that calculates epidemic risk scores, projects case trends, and generates early-warning alerts — all without relying solely on LLM inference. The system is triggered by queries containing keywords like `predicción`, `pronóstico`, `alertas tempranas`, `clasificar riesgo`, or `analizar riesgo`, which `BotUpdate` routes to `PredictiveQuestionsService` as the orchestration layer.
+Salud IA Bot goes beyond static data retrieval with a modular predictive subsystem that calculates epidemic risk scores, projects case trends, and generates early-warning alerts — all without relying solely on LLM inference. The system is triggered by queries containing keywords like `prediccion`, `pronostico`, `alertas tempranas`, `clasificar riesgo`, or `analizar riesgo`, which `BotUpdate` routes to `PredictiveQuestionsService` as the orchestration layer.
 
 <Info>
-  The prediction system supports dengue, zika, malaria, tuberculosis, and all other SIVIGILA-tracked events. Available events and regions are generated dynamically at query time from the SQLite database.
+  The prediction system supports dengue, zika, malaria, tuberculosis, and all other SIVIGILA-tracked events. Available events and regions are generated dynamically at query time from the in-memory SIVIGILA dataset.
 </Info>
 
 ## System architecture
@@ -16,7 +16,7 @@ Salud IA Bot goes beyond static data retrieval with a modular predictive subsyst
 
 <CardGroup cols={2}>
   <Card title="MlPredictionService" icon="calculator">
-    Composite risk scoring with four weighted dimensions. Produces BAJO → CRÍTICO classification.
+    Composite risk scoring with four weighted dimensions. Produces BAJO to CRITICO classification.
   </Card>
   <Card title="AdvancedPredictionService" icon="chart-line">
     Holt-Winters-inspired time-series forecasting with confidence intervals and trend direction.
@@ -31,9 +31,9 @@ Salud IA Bot goes beyond static data retrieval with a modular predictive subsyst
 
 ---
 
-## Composite Risk Scoring — `MlPredictionService`
+## Composite Risk Scoring -- `MlPredictionService`
 
-`MlPredictionService.clasificarRiesgo(nombreEvento, departamento)` is the primary risk API. It cross-references SIVIGILA event data, departmental PAI vaccination coverage, and population structure to produce a 0–100 composite score across four weighted dimensions.
+`MlPredictionService.clasificarRiesgo(nombreEvento, departamento)` is the primary risk API. It cross-references SIVIGILA event data, departmental PAI vaccination coverage, and population structure to produce a 0-100 composite score across four weighted dimensions.
 
 ### Scoring dimensions
 
@@ -44,47 +44,90 @@ Salud IA Bot goes beyond static data retrieval with a modular predictive subsyst
 | **Vaccination Gap** (`brecha_vacunacion`) | **25%** | PAI `cobertura_de_vacunaci_n` | Inverse of coverage: 95%+ = 0 pts risk; below 70% = 70-100 pts risk |
 | **Vulnerable Population** (`poblacion_vulnerable`) | **15%** | SIVIGILA `primera_infancia + infancia + adulto_mayor` | % of cases in vulnerable age groups: 60%+ = 100 pts; linear below |
 
+The `PESOS` constant in `MlPredictionService`:
+
+```typescript
+private readonly PESOS: PesosDimensiones = {
+  volumen: 0.40,
+  ruralidad: 0.20,
+  brecha_vacunacion: 0.25,
+  poblacion_vulnerable: 0.15,
+};
+```
+
 ### Risk level thresholds
+
+The `UMBRALES` constant drives level assignment:
+
+```typescript
+private readonly UMBRALES = {
+  CRITICO: 75,
+  ALTO: 50,
+  MEDIO: 25,
+};
+```
 
 | Level | Score range | Recommended action |
 |---|---|---|
-| `BAJO` | < 25 | Routine surveillance, maintain vaccination schedules |
-| `MEDIO` | 25 – 49 | Weekly monitoring, verify rural vaccination coverage |
-| `ALTO` | 50 – 74 | Sanitary alert, intensify active epidemiological surveillance |
-| `CRÍTICO` | 75+ | Activate Emergency Operations Center (COE), mass prevention campaign |
+| `BAJO` | 0 to 24 | Routine surveillance, maintain vaccination schedules |
+| `MEDIO` | 25 to 49 | Weekly monitoring, verify rural vaccination coverage |
+| `ALTO` | 50 to 74 | Sanitary alert, intensify active epidemiological surveillance |
+| `CRITICO` | 75 to 100 | Activate Emergency Operations Center (COE), mass prevention campaign |
 
 ### Output structure
 
-`clasificarRiesgo` returns a `ClasificacionRiesgo` object containing:
+`clasificarRiesgo` returns a `ClasificacionRiesgo` object:
+
+```typescript
+interface ClasificacionRiesgo {
+  evento: string;
+  departamento: string;
+  nivel_riesgo: 'BAJO' | 'MEDIO' | 'ALTO' | 'CRITICO';
+  puntaje_total: number;
+  desglose_puntaje: DesgloseScore;
+  factores_decisivos: string[];
+  recomendacion_accion: string;
+}
+
+interface DesgloseScore {
+  volumen: number;
+  ruralidad: number;
+  brecha_vacunacion: number;
+  poblacion_vulnerable: number;
+  total: number;
+}
+```
+
+Fields explained:
 
 - `evento`: canonical SIVIGILA event name
 - `departamento`: region queried
-- `nivel_riesgo`: `BAJO | MEDIO | ALTO | CRÍTICO`
-- `puntaje_total`: 0–100 composite score
+- `nivel_riesgo`: one of `BAJO`, `MEDIO`, `ALTO`, or `CRITICO`
+- `puntaje_total`: 0-100 composite score
 - `desglose_puntaje`: per-dimension weighted contribution (volumen, ruralidad, brecha_vacunacion, poblacion_vulnerable, total)
-- `factores_decisivos`: human-readable list of the key risk factors detected (e.g. `"🔴 Alto volumen: 45,230 casos"`, `"💉 Cobertura de vacunación CRÍTICA (58%)"`)
+- `factores_decisivos`: human-readable list of the key risk factors detected (e.g. `"Alto volumen: 45,230 casos"`, `"Cobertura de vacunacion CRITICA (58%)"`)
 - `recomendacion_accion`: tailored recommendation text for the detected risk level
 
 ### Example risk queries
 
 ```
 "Analizar riesgo de dengue en Cali"
-→ Composite score for DENGUE using Valle del Cauca vaccination coverage
+-> Composite score for DENGUE using Valle del Cauca vaccination coverage
 
 "Clasificar riesgo de tuberculosis en Antioquia"
-→ Score breakdown: volume (TUBERCULOSIS case count), rurality,
+-> Score breakdown: volume (TUBERCULOSIS case count), rurality,
    Antioquia PAI coverage, vulnerable population share
 
 "Predecir riesgo de malaria en Boyacá"
-→ Risk classification for MALARIA in Boyacá with action recommendation
+-> Risk classification for MALARIA in Boyaca with action recommendation
 
 "Riesgo de zika en el Valle del Cauca"
-→ Full ClasificacionRiesgo object with desglose and decisive factors
+-> Full ClasificacionRiesgo object with desglose and decisive factors
 ```
 
 ---
 
-## Time-series forecasting — `AdvancedPredictionService`
+## Time-series forecasting -- `AdvancedPredictionService`
 
 `AdvancedPredictionService.predecirEvento(nombreEvento, departamento, periodosFuturos=3)` implements a simplified Prophet-style decomposition model for case projection.
 
@@ -101,10 +144,10 @@ Salud IA Bot goes beyond static data retrieval with a modular predictive subsyst
     `calcularRegresionLinealPonderada` fits a least-squares line with exponential weighting (`1.1^i`) so that recent periods have more influence on the slope estimate.
   </Step>
   <Step title="Seasonality detection">
-    `detectarEstacionalidad` tests for cycles of 3, 6, or 12 periods using the decomposed seasonality values, selecting the first cycle length for which the series has at least `ciclo × 2` points.
+    `detectarEstacionalidad` tests for cycles of 3, 6, or 12 periods using the decomposed seasonality values, selecting the first cycle length for which the series has at least `ciclo x 2` points.
   </Step>
   <Step title="Projection and confidence interval">
-    Future values are computed as `tendencia_futura + tendencia_futura × factor_estacional`. A 95% confidence interval is derived from `±1.96 × std(residuos)`.
+    Future values are computed as `tendencia_futura + tendencia_futura * factor_estacional`. A 95% confidence interval is derived from `+-1.96 * std(residuos)`.
   </Step>
 </Steps>
 
@@ -114,35 +157,35 @@ The result includes `valor_proyectado`, `intervalo_confianza_bajo`, `intervalo_c
 
 ```
 "Tendencia de zika en los próximos meses en Cali"
-→ Projects ZIKA cases with trend direction and 95% CI for Valle del Cauca
+-> Projects ZIKA cases with trend direction and 95% CI for Valle del Cauca
 
 "Pronóstico de dengue en Antioquia"
-→ Returns valor_proyectado, interval, trend, and recommendation for DENGUE
+-> Returns valor_proyectado, interval, trend, and recommendation for DENGUE
 ```
 
 ---
 
-## Early warning alerts — `EarlyWarningService`
+## Early warning alerts -- `EarlyWarningService`
 
-`EarlyWarningService.evaluarAlertas()` scans the full SIVIGILA event catalog against four pre-defined thresholds and produces a sorted list of `EarlyWarning` objects.
+`EarlyWarningService.evaluarAlertas()` scans the full SIVIGILA event catalog against pre-defined thresholds and produces a sorted list of `EarlyWarning` objects.
 
 ### Alert thresholds
 
 | Threshold | Value | Trigger |
 |---|---|---|
-| `casos_altos` | 10,000 cases | Event total exceeds this value → vigilancia flag |
-| `cobertura_baja` | < 80% PAI coverage | Vaccination gap factor added to alert |
-| `cobertura_critica` | < 60% PAI coverage | Critical vaccination gap flagged in recommendation |
-| `incremento_mensual` | > 20% increase | Estimated monthly growth triggers alerta flag |
+| `casos_altos` | 10,000 cases | Event total exceeds this value -- vigilancia flag |
+| `cobertura_baja` | below 80% PAI coverage | Vaccination gap factor added to alert |
+| `cobertura_critica` | below 60% PAI coverage | Critical vaccination gap flagged in recommendation |
+| `incremento_mensual` | above 20% increase | Estimated monthly growth triggers alerta flag |
 
 ### Alert levels
 
 | Level | Condition |
 |---|---|
-| `🟢 NORMAL` | No threshold exceeded |
-| `🟡 VIGILANCIA` | > 10,000 cases or ≥ 1 risk factor detected |
-| `🟠 ALERTA` | > 20,000 cases or ≥ 2 factors + growing trend |
-| `🔴 EMERGENCIA` | > 50,000 cases or ≥ 3 factors + growing trend |
+| `NORMAL` | No threshold exceeded |
+| `VIGILANCIA` | Above 10,000 cases or 1 or more risk factors detected |
+| `ALERTA` | Above 20,000 cases or 2 or more factors with growing trend |
+| `EMERGENCIA` | Above 50,000 cases or 3 or more factors with growing trend |
 
 Alerts are sorted by severity (EMERGENCIA first) before being returned. The summary text from `obtenerResumenAlertas()` groups them by level with case counts, trigger descriptions, and specific recommendations (including whether a mass vaccination campaign is required based on PAI coverage).
 
@@ -150,15 +193,15 @@ Alerts are sorted by severity (EMERGENCIA first) before being returned. The summ
 
 ```
 "Alertas tempranas de salud pública"
-→ Full alert summary sorted by severity across all SIVIGILA events
+-> Full alert summary sorted by severity across all SIVIGILA events
 
 "Alertas de brote de dengue"
-→ Filtered alert assessment for DENGUE with factor_detonante and recommendation
+-> Filtered alert assessment for DENGUE with factor_detonante and recommendation
 ```
 
 ---
 
-## Data pipeline — `DatasetBuilderService`
+## Data pipeline -- `DatasetBuilderService`
 
 `DatasetBuilderService` is the data normalization layer that feeds all three prediction services. It:
 

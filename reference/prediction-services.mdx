@@ -1,7 +1,7 @@
 ---
 title: "Prediction Services: Risk Scoring, Forecasting, and Alerts"
 sidebarTitle: "Prediction Services"
-description: "MlPredictionService, AdvancedPredictionService, EarlyWarningService, and DatasetBuilderService power Salud IA Bot's composite risk scoring and epidemic forecasting."
+description: "MlPredictionService scores epidemic risk, AdvancedPredictionService forecasts cases, and EarlyWarningService triggers threshold-based alerts for Colombia."
 ---
 
 Salud IA Bot's predictive layer replaces external ML APIs with native TypeScript algorithms. Four services — `MlPredictionService`, `AdvancedPredictionService`, `EarlyWarningService`, and `DatasetBuilderService` — are orchestrated by `PredictiveQuestionsService` to answer risk classification, case projection, and outbreak alert queries without sending SIVIGILA microdata to third-party platforms.
@@ -46,10 +46,10 @@ private readonly PESOS: PesosDimensiones = {
 
 | Level | Score range |
 |---|---|
-| `CRÍTICO` | ≥ 75 |
-| `ALTO` | 50 – 74 |
-| `MEDIO` | 25 – 49 |
-| `BAJO` | ≤ 24 |
+| `CRÍTICO` | >= 75 |
+| `ALTO` | 50 - 74 |
+| `MEDIO` | 25 - 49 |
+| `BAJO` | below 25 |
 
 ```typescript
 private readonly UMBRALES = {
@@ -162,16 +162,16 @@ if (pctVulnerable >= 0.6) return 100;
 
 | Level | Action prefix |
 |---|---|
-| `CRÍTICO` | 🚨 ACTIVAR PROTOCOLO DE EMERGENCIA — movilizar COE |
-| `ALTO` | ⚠️ ALERTA SANITARIA — intensificar vigilancia activa |
-| `MEDIO` | 📋 REQUIERE ATENCIÓN — monitoreo semanal |
-| `BAJO` | 🟢 BAJO RIESGO — vigilancia rutinaria |
+| `CRÍTICO` | 🚨 ACTIVAR PROTOCOLO DE EMERGENCIA - movilizar COE |
+| `ALTO` | ⚠️ ALERTA SANITARIA - intensificar vigilancia activa |
+| `MEDIO` | 📋 REQUIERE ATENCIÓN - monitoreo semanal |
+| `BAJO` | 🟢 BAJO RIESGO - vigilancia rutinaria |
 
 ---
 
 ## AdvancedPredictionService
 
-`AdvancedPredictionService` projects future case counts using a **Prophet-inspired time-series decomposition**: the historical series is split into trend + seasonal + residual components; a weighted linear regression over the trend component extrapolates future values.
+`AdvancedPredictionService` projects future case counts using a **Prophet-style simplified time-series decomposition**: the historical series is split into trend + seasonal + residual components; a weighted linear regression over the trend component extrapolates future values. This is a custom TypeScript implementation — it does not use the Prophet library or any external ML dependency.
 
 ### `PredictionResult` interface
 
@@ -194,14 +194,14 @@ interface PredictionResult {
 **Pipeline steps:**
 
 1. Locate the event via `SaludPublicaService.buscarEventosAmbigua()`.
-2. Build a **12-period synthetic temporal series** from age-group distribution as a proxy for monthly evolution, applying a semi-annual sine seasonality component.
-3. Decompose the series (trend, seasonality, residual).
-4. Compute **exponentially weighted linear regression** (recent periods carry more weight: `peso = 1.1^i`).
-5. Detect seasonality cycle (3, 6, or 12 periods) via autocorrelation.
-6. Project `periodosFuturos` values; extract `proyecciones[0]` as the primary estimate.
-7. Compute 95 % confidence interval: `±1.96 × σ(residuals)`.
-8. Classify trend direction relative to 5 % of current total cases.
-9. Fetch vaccination and air quality factors for the narrative recommendation.
+2. Build a synthetic temporal series (`buildTemporalSeries`) from age-group distribution as a proxy for periodic case evolution.
+3. Decompose the series into trend, seasonality, and residual components (`decomposeTimeSeries`).
+4. Compute **weighted linear regression** over the decomposed series (`calcularRegresionLinealPonderada`).
+5. Detect seasonality cycle via `detectarEstacionalidad`.
+6. Project `periodosFuturos` values; use `proyecciones[0]` as the primary estimate.
+7. Compute 95% confidence interval: `±1.96 × σ(residuals)`.
+8. Classify trend direction relative to 5% of current total cases.
+9. Fetch vaccination and air quality factors for the narrative recommendation (`obtenerFactoresInfluencia`).
 
 ```typescript
 async predecirEvento(

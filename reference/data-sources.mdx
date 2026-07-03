@@ -1,7 +1,7 @@
 ---
-title: "Health Data Sources and XML Dataset Reference"
+title: "XML Data Sources and Dataset Reference – Salud IA Bot"
 sidebarTitle: "Data Sources"
-description: "All XML datasets used by Salud IA Bot: SIVIGILA events, mental health CIE-10, sexual health, PAI vaccination, air quality, and regional health provider files."
+description: "All XML datasets used by Salud IA Bot: SIVIGILA events, mental health, sexual health, PAI vaccination, air quality, and regional health providers."
 ---
 
 Salud IA Bot operates on pre-loaded local datasets stored in SQLite rather than making live queries to government APIs at request time. On first deployment, seed scripts (`scripts/import-data.ts`, `scripts/seed-antioquia.ts`, `scripts/seed-vaccination.ts`) parse each XML file with `fast-xml-parser` or `xml2js` and insert the structured rows into `data/salud-ia-bot.db` via TypeORM. At runtime, every service queries SQLite directly — no XML is parsed in hot paths. The sole exception is the air quality dataset, which may be refreshed via an external API call at runtime.
@@ -52,7 +52,7 @@ The seed script (`scripts/import-data.ts`) parses this structure and maps each f
 
 The full data pipeline from raw XML to queryable SQLite proceeds in three stages:
 
-```
+```text
 XML file (data/)
     │
     ▼  fast-xml-parser / xml2js

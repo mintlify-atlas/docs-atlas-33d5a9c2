@@ -24,14 +24,14 @@ Salud IA Bot is configured entirely through environment variables, validated at 
 
 ### Optional
 
-<ParamField body="OPENROUTER_MODEL" type="string" default="meta-llama/Meta-Llama-3.1-70B-Instruct">
+<ParamField body="OPENROUTER_MODEL" type="string" default="nvidia/nemotron-3-super-120b-a12b:free">
   The OpenRouter model identifier used for all AI completions. Any model available on OpenRouter can be substituted here — the only requirement is compatibility with the OpenAI Chat Completions API format.
 
-  **Default:** `meta-llama/Meta-Llama-3.1-70B-Instruct`
+  **Default:** `nvidia/nemotron-3-super-120b-a12b:free`
 
   **Example alternatives:**
+  - `meta-llama/Meta-Llama-3.1-70B-Instruct` — Meta LLaMA 3.1 70B, high-quality responses (paid)
   - `meta-llama/Meta-Llama-3.1-8B-Instruct` — faster, lower cost, slightly less capable
-  - `nvidia/nemotron-3-super-120b-a12b:free` — free tier model for testing
 </ParamField>
 
 <ParamField body="PORT" type="number" default="3000">
@@ -57,10 +57,18 @@ Salud IA Bot is configured entirely through environment variables, validated at 
 </ParamField>
 
 <ParamField body="OPENROUTER_BASE_URL" type="string" default="https://openrouter.ai/api/v1">
-  The base URL for the OpenRouter API. Override this only if you are routing OpenRouter traffic through a custom proxy or a self-hosted OpenAI-compatible gateway.
+  The base URL for the OpenRouter API, validated by Joi at startup. Note that `GenkitService` currently hardcodes `https://openrouter.ai/api/v1` directly and does not read this variable at runtime — override this only if you modify the service to consume it from `ConfigService`.
 
   **Default:** `https://openrouter.ai/api/v1`
 </ParamField>
+
+---
+
+## Legacy Variables
+
+<Note>
+  The `.env.example` file in the repository contains `GOOGLE_GENAI_API_KEY`. This variable is a legacy artifact from an earlier Gemini-based implementation and is **not present in the Joi validation schema**. It has no effect on the running application and can be safely ignored or removed from your `.env` file. The application uses `OPENROUTER_API_KEY` exclusively for all AI calls.
+</Note>
 
 ---
 
@@ -76,7 +84,7 @@ The validation schema (from `src/app.module.ts`) is:
 Joi.object({
   TELEGRAM_BOT_TOKEN: Joi.string().required(),
   OPENROUTER_API_KEY: Joi.string().required(),
-  OPENROUTER_MODEL: Joi.string().default('meta-llama/Meta-Llama-3.1-70B-Instruct'),
+  OPENROUTER_MODEL: Joi.string().default('nvidia/nemotron-3-super-120b-a12b:free'),
   OPENROUTER_BASE_URL: Joi.string().default('https://openrouter.ai/api/v1'),
   PORT: Joi.number().default(3000),
   TELEGRAM_PROXY_URL: Joi.string().optional().allow(''),
@@ -94,7 +102,7 @@ TELEGRAM_BOT_TOKEN=1234567890:AABBCCDDEEFFaabbccddeeff
 OPENROUTER_API_KEY=sk-or-v1-...
 
 # ── Optional (shown with defaults) ───────────────────────────────
-OPENROUTER_MODEL=meta-llama/Meta-Llama-3.1-70B-Instruct
+OPENROUTER_MODEL=nvidia/nemotron-3-super-120b-a12b:free
 PORT=3000
 
 # ── Optional proxy (uncomment if needed) ─────────────────────────
@@ -139,7 +147,7 @@ PORT=3000
     Click **Create Key**, give it a descriptive name (e.g., `salud-ia-bot-local`), and copy the generated key immediately — it will not be shown again in full.
   </Step>
   <Step title="Add credits (if needed)">
-    For the default model (`meta-llama/Meta-Llama-3.1-70B-Instruct`), OpenRouter charges per token. Add credits from the **Credits** section. Alternatively, set `OPENROUTER_MODEL` to a free-tier model like `nvidia/nemotron-3-super-120b-a12b:free` for zero-cost testing.
+    The default model (`nvidia/nemotron-3-super-120b-a12b:free`) is available on OpenRouter's free tier at no cost. To use a paid model such as `meta-llama/Meta-Llama-3.1-70B-Instruct`, add credits from the **Credits** section of your OpenRouter dashboard.
   </Step>
 </Steps>
 

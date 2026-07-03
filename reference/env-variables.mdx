@@ -1,7 +1,7 @@
 ---
-title: "Environment Variables Reference for Salud IA Bot"
+title: "Environment Variables Reference – Salud IA Bot Colombia"
 sidebarTitle: "Env Variables"
-description: "Complete reference of all environment variables for Salud IA Bot, including required credentials, optional model configuration, and proxy settings."
+description: "Complete reference of all environment variables for Salud IA Bot, covering required credentials, optional model configuration, and proxy settings."
 ---
 
 Salud IA Bot is configured entirely through environment variables — there are no config files to edit at runtime. The application uses a Joi validation schema (registered in `AppModule` via `@nestjs/config`) that runs at startup, so any misconfiguration fails fast before the NestJS process binds to a port. The variables below map directly to the Joi schema defined in `src/app.module.ts`.
@@ -51,12 +51,16 @@ These variables are optional. If omitted, the Joi schema injects the defaults sh
 ## Legacy Variables
 
 <ParamField path="GOOGLE_GENAI_API_KEY" type="string">
-  A legacy credential from an earlier Google Genkit integration. This variable is no longer used by any active service in the current codebase (all LLM calls go through OpenRouter). It appears in `.env.example` for historical continuity but has no effect on runtime behavior and is not validated by the Joi schema.
+  A leftover credential from an earlier Google Genkit integration. This variable is present in `.env.example` but is **not** included in the Joi validation schema and is not read by any active service — all LLM calls go through `OPENROUTER_API_KEY`. You may safely remove it from your `.env` file; keeping it has no effect on runtime behavior.
 </ParamField>
 
 ## Complete `.env` Example
 
-The `.env.example` file at the repository root can be copied to `.env` and filled in:
+The `.env.example` file at the repository root can be copied to `.env` and filled in.
+
+<Warning>
+  The repository's `.env.example` does **not** include `OPENROUTER_API_KEY`, even though it is required by the Joi schema. You must add it manually to your `.env` file. Without it the application exits with a Joi validation error at startup.
+</Warning>
 
 ```env
 TELEGRAM_BOT_TOKEN=TU_TOKEN_AQUI

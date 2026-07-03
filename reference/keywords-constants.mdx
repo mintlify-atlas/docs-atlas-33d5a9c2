@@ -71,8 +71,8 @@ Phrases that trigger `ChartQueryService` to generate a chart image instead of a 
 ```typescript
 export const GRAPHIC_KEYWORDS = [
     'graficos', 'gráficos', 'graficar', 'gráficar', 'visualizar', 'visualiza',
-    'dibujar', 'dibuja', 'mostrar gráfico', 'mostrar graficos',
-    'puedes graficar', 'puedes mostrar un gráfico de',
+    'dibujar', 'dibuja', 'mostrar gráfico', 'mostrar graficos', 'mostrar gráfico de',
+    'mostrar graficos de', 'puedes graficar', 'puedes mostrar un gráfico de',
     'puedes mostrar un graficos de',
 ];
 ```
@@ -177,7 +177,7 @@ export const GREETING_REGEX =
 | 11 | General statistics + bypass check | `StatsService.getSummary()` + `BYPASS_MARKERS` |
 | 12 | Sexual health Q&A | `handleSexualHealthQuery()` via `SexualHealthService` |
 | 13 | ML risk classification | `handleMLClassification()` |
-| 14 | Public health events by name | `handleSaludPublica()` via `SaludPublicaQuestionsService` |
+| 14 | Public health events by name | `handleSaludPublica()` via `SaludPublicaService` |
 | 15 | General LLM fallback | `handleGeneralQuery()` via `GenkitService` |
 
 ## Bypass Marker Flow

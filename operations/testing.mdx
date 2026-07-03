@@ -1,5 +1,5 @@
 ---
-title: "Testing Salud IA Bot: Unit and Integration Tests"
+title: "Testing Salud IA Bot: Unit Tests and Jest Configuration"
 sidebarTitle: "Testing"
 description: "Run the Jest test suite for Salud IA Bot, covering unit tests for services, integration specs, and manual bot validation for Telegram interactions."
 ---
@@ -177,7 +177,7 @@ artillery quick -d 60 -r 10 https://your-bot-url.com/health
 | Error rate | < 1% |
 | Sustained throughput | 10 req/s for 60 s |
 
-These thresholds reflect the expected performance of the `better-sqlite3` synchronous query path combined with the NestJS HTTP layer. Complex analytic queries that invoke the OpenRouter API may push p95 latency toward the 2–5 second range documented in the technical specification.
+These thresholds reflect the expected performance of the `better-sqlite3` synchronous query path combined with the NestJS HTTP layer. Complex analytic queries that invoke the OpenRouter API may push p95 latency toward the 2-5 second range documented in the technical specification.
 
 ## Coverage Report
 

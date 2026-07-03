@@ -1,31 +1,52 @@
 ---
 title: "Mental and Sexual Health Guidance in Salud IA Bot"
 sidebarTitle: "Mental & Sexual Health"
-description: "Access CIE-10 mental health diagnostics, psychological risk profiles, sexual health Q&A, ITS/HIV prevention, and domestic violence care routes through Telegram."
+description: "Access CIE-10 mental health stats, life-cycle risk profiles, sexual health Q&A, ITS/HIV prevention, and domestic violence care routes through Telegram."
 ---
 
 Salud IA Bot covers two specialized health domains that are often difficult for citizens to navigate: mental health and sexual and reproductive health. Both modules load structured XML datasets at startup and respond to natural-language queries with statistics, risk profiles, and care route guidance. When structured data is available the bot answers directly; otherwise LLaMA 3.1 adds context and natural fluency to the response.
 
 <Warning>
-  Salud IA Bot provides informational guidance only. It is not a substitute for professional medical advice, diagnosis, or treatment. Always refer users to licensed healthcare providers for clinical decisions.
+  Salud IA Bot provides informational guidance only. It is not a substitute for professional medical advice, diagnosis, or treatment. Always refer users to licensed healthcare providers for clinical decisions. Emergency protocol responses are returned verbatim from static structured data — the LLM is never used to generate first-aid or emergency instructions.
 </Warning>
 
 ## Mental Health module
 
-The mental health module reads `Salud_Mental.xml` at startup into `MentalHealthService`. Each record maps a CIE-10 diagnostic code and description to age-bracket case counts: `menor_a_1`, `de_1_a_4`, `de_5_a_9`, `de_10_a_14`, `de_15_a_19`, `de_20_a_49`, `de_50_a_64`, `_65_y_mas`, and a `total`.
+The mental health module reads `Salud_Mental.xml` at startup into `MentalHealthService`. Each record maps a CIE-10 diagnostic code and description to age-bracket case counts: `menor_a_1`, `de_1_a_4`, `de_5_a_9`, `de_10_a_14`, `de_15_a_19`, `de_20_a_49`, `de_50_a_64`, `_65_y_mas`, and a `total`. The exported interfaces are:
+
+```typescript
+export interface MentalHealthEvent {
+  diagnostico_ingreso: string;
+  codigo_dx_ingreso: string;
+  menor_a_1: number;
+  de_1_a_4: number;
+  de_5_a_9: number;
+  de_10_a_14: number;
+  de_15_a_19: number;
+  de_20_a_49: number;
+  de_50_a_64: number;
+  _65_y_mas: number;
+  total: number;
+  a_o_diagn_stico: string;
+}
+
+export interface MentalHealthEventWithTotal extends MentalHealthEvent {
+  total_en_ciclo: number;
+}
+```
 
 ### What users can ask
 
 ```
 "¿Cuáles son los perfiles de riesgo en salud mental?"
-→ Returns risk profile breakdown by life cycle (niños, adolescentes, jovenes, adultos, mayores)
+-> Returns risk profile breakdown by life cycle (niños, adolescentes, jovenes, adultos, mayores)
    for the most prevalent CIE-10 diagnoses
 
 "Graficar diagnósticos de salud mental"
-→ Triggers ChartService to render a bar chart of top diagnoses by total cases
+-> Triggers ChartService to render a bar chart of top diagnoses by total cases
 
 "Muéstrame un gráfico de depresión y ansiedad"
-→ Calls getComparisonBetweenDiagnoses() then generates a comparative chart
+-> Calls getComparisonBetweenDiagnoses() then generates a comparative chart
 ```
 
 ### Key service methods
@@ -44,7 +65,7 @@ The mental health module reads `Salud_Mental.xml` at startup into `MentalHealthS
 
     | Life cycle key | Underlying age fields |
     |---|---|
-    | `niños` | `menor_a_1`, `de_1_a_4`, `de_5_a_9` |
+    | `ninos` | `menor_a_1`, `de_1_a_4`, `de_5_a_9` |
     | `adolescentes` | `de_10_a_14`, `de_15_a_19` |
     | `jovenes` | `de_15_a_19`, `de_20_a_49` |
     | `adultos` | `de_20_a_49`, `de_50_a_64` |
@@ -74,33 +95,61 @@ The sexual health module answers questions from `Salud_sexual_-_preguntas.xml`, 
 
 ```
 "¿Cómo acceder a una ruta de atención en violencia de género en Cali?"
-→ Returns the step-by-step care route for gender violence cases in Cali
+-> Returns the step-by-step care route for gender violence cases in Cali
 
 "Información sobre prevención de ITS"
-→ Returns Q&A entries about ITS prevention, transmission, and testing
+-> Returns Q&A entries about ITS prevention, transmission, and testing
 ```
 
-`SexualHealthService` classifies incoming queries using the `Intencion` enum, which maps detected patterns to topic clusters (derechos, anticonceptivos, its_vih, violencia_genero, etc.). The matched intent then filters the XML question bank for the most relevant entries, which are passed as context to LLaMA 3.1 for a natural-language formatted response.
+### `Intencion` enum
+
+`SexualHealthService.classifyIntent(query)` classifies incoming queries using the `Intencion` enum exported from `sexual-health.service.ts`. The detection is keyword-based and evaluates conditions in priority order:
+
+```typescript
+export enum Intencion {
+  BUSCAR_INFORMACION = 'buscar_info',
+  BUSCAR_SERVICIO = 'buscar_servicio',
+  PREVENCION = 'prevencion',
+  TRATAMIENTO = 'tratamiento',
+  DERECHOS = 'derechos',
+  EMERGENCIA = 'emergencia',
+  RIESGO_ITS = 'riesgo_its',
+  EMBARAZO_ADOLESCENTE = 'embarazo_adolescente',
+}
+```
+
+| Detected keywords | Resolved intent |
+|---|---|
+| `emergencia`, `urgente`, `violacion`, `abuso`, `agresion`, `acido`, `ataque` | `EMERGENCIA` |
+| `vih`, `sexo sin proteccion`, `condon`, `its` | `RIESGO_ITS` |
+| `embarazada`, `adolescente`, `gestante` | `EMBARAZO_ADOLESCENTE` |
+| `donde`, `acudir`, `ips`, `servicio`, `hospital`, `conseguir`, `pastillas` | `BUSCAR_SERVICIO` |
+| (default) | `BUSCAR_INFORMACION` |
+
+For high-priority bypass queries (e.g. keywords `vih`, `condon`, `pastillas`, `vasectomia`, `embarazada`), `searchByKeyword` returns a hardcoded expert response directly before consulting the XML question bank, guaranteeing accurate guidance on critical topics regardless of dataset coverage.
 
 ---
 
 ## Emergency protocols
 
-`emergency-protocols.ts` contains pre-defined structured protocols for critical situations that require immediate action before reaching a health facility:
+`emergency-protocols.ts` exports `EMERGENCY_PROTOCOLS`, a static object with pre-defined structured protocols for critical situations that require immediate action. Each protocol contains a `keywords` array for detection and a `response` string returned verbatim to the user:
 
-<CardGroup cols={3}>
-  <Card title="Snake bite" icon="snake">
-    Step-by-step first-aid protocol for accidental ophidic events (`ACCIDENTE OFÍDICO`), including what to do and what to avoid.
+<CardGroup cols={2}>
+  <Card title="Sexual violence" icon="shield-halved">
+    Triggered by keywords `violar`, `violacion`, `abuso sexual`. Provides step-by-step guidance including post-exposure prophylaxis (PPE within 72 hours) and the national helpline **Linea 155**.
   </Card>
-  <Card title="Medical emergencies" icon="truck-medical">
-    General medical emergency protocol covering loss of consciousness, chest pain, and respiratory distress.
+  <Card title="Acid/chemical attack" icon="flask">
+    Triggered by keywords `acido`, `quemadura`, `quimico`. Details what NOT to do (rub, apply ice, burst blisters) and the correct first-aid response (continuous water irrigation).
   </Card>
-  <Card title="Urgent care guidance" icon="hospital">
-    Guidance on when to seek immediate emergency room care versus a scheduled appointment.
+  <Card title="Domestic / partner violence" icon="house-crack">
+    Triggered by keywords `golpea`, `pega`, `violencia`, `maltrato`. Provides care routes: Linea 155, Fiscalia, Policia, and Comisarias de Familia.
+  </Card>
+  <Card title="HIV exposure risk" icon="virus">
+    Triggered by keywords `jeringas`, `comparti`, `vih`. Instructs users to go to emergency services immediately to request post-exposure prophylaxis within 72 hours.
   </Card>
 </CardGroup>
 
-These protocols are returned verbatim from the structured dataset — LLaMA 3.1 is not involved in generating first-aid instructions, ensuring that safety-critical steps are never altered by the model.
+These protocols are returned verbatim from the static `EMERGENCY_PROTOCOLS` object — LLaMA 3.1 is not involved in generating emergency instructions, ensuring that safety-critical steps are never altered or hallucinated by the model.
 
 ---
 

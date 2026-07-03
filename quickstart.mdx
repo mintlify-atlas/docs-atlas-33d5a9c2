@@ -18,7 +18,7 @@ This guide walks you through running Salud IA Bot on your local machine. You wil
   </Step>
 
   <Step title="Install Dependencies">
-    Install all Node.js dependencies. **Node.js 20 or later is required** — the project uses `@types/node` v20 and NestJS v11, which depend on modern Node.js APIs.
+    Install all Node.js dependencies. **Node.js 18 or later is recommended** — the project uses `@types/node` v20 and NestJS v11, which are compatible with Node.js 18+.
 
     ```bash
     npm install
@@ -40,13 +40,13 @@ This guide walks you through running Salud IA Bot on your local machine. You wil
     |---|---|
     | `TELEGRAM_BOT_TOKEN` | Your Telegram Bot API token — get it from [@BotFather](https://t.me/BotFather) |
     | `OPENROUTER_API_KEY` | Your OpenRouter API key — get it from [openrouter.ai](https://openrouter.ai) |
-    | `OPENROUTER_MODEL` | OpenRouter model ID (default: `meta-llama/Meta-Llama-3.1-70B-Instruct`) |
+    | `OPENROUTER_MODEL` | OpenRouter model ID (default: `nvidia/nemotron-3-super-120b-a12b:free`) |
     | `PORT` | HTTP port for the NestJS server (default: `3000`) |
 
     ```env
     TELEGRAM_BOT_TOKEN=1234567890:AABBCCDDEEFFaabbccddeeff
     OPENROUTER_API_KEY=sk-or-v1-...
-    OPENROUTER_MODEL=meta-llama/Meta-Llama-3.1-70B-Instruct
+    OPENROUTER_MODEL=nvidia/nemotron-3-super-120b-a12b:free
     PORT=3000
     ```
 

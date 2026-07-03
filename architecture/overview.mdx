@@ -1,7 +1,7 @@
 ---
 title: "Salud IA Bot System Architecture and Module Design"
 sidebarTitle: "Overview"
-description: "How Salud IA Bot's NestJS modules, services, and Telegram handlers are organized — from message routing through intent detection to AI response generation."
+description: "How Salud IA Bot's NestJS modules, services, and Telegram handlers are organized — from message routing and intent detection to AI response generation."
 ---
 
 Salud IA Bot is structured as a layered NestJS application where every incoming Telegram message travels through a well-defined pipeline: from the bot controller at the top, through a set of specialized domain services in the middle, down to a SQLite database and external APIs at the base. This separation ensures that each layer has a single responsibility and that new regions or health domains can be added without touching unrelated code.
@@ -101,7 +101,7 @@ Handles TypeORM entity registration. All eight entities — `BoyacaProvider`, `A
     The main dispatcher for all free-text user messages. Runs up to 15 prioritized handler checks in sequence — the first handler that returns `true` short-circuits the chain. See the intent routing section below for the full priority order.
   </Step>
   <Step title="@On('location')">
-    Fires when the user taps the "Enviar ubicación" keyboard button. Reads `latitude` and `longitude` from the Telegram update, checks `userState` for a pending `provider_search_location` intent, then calls `YopalHealthService.findNearby(lat, lon, radiusKm)` with a default radius of 5 km. Returns up to five nearby providers formatted with address and phone number.
+    Fires when the user shares a GPS location via Telegram. Reads `latitude` and `longitude` from the Telegram update, clears any pending `provider_search_location` intent from `userState`, then unconditionally calls `YopalHealthService.findNearby(lat, lon, radiusKm)` with a default radius of 5 km. Returns up to five nearby providers formatted with address, phone number, and distance in km.
   </Step>
 </Steps>
 
@@ -113,24 +113,24 @@ Every free-text message enters a sequential priority chain. The first handler th
 
 | Priority | Trigger condition | Handler / Service |
 |---|---|---|
-| 0 | "¿Qué puedes graficar?", "¿Qué riesgos puedes predecir?" | `handleServiceCapabilitiesQuery` — returns capability listings without querying the LLM |
-| 1 | Structural counts / list queries | `handleStructuralDataQuery` → `SaludPublicaQuestionsService` |
+| 0 | "Que puedes graficar?", "Que riesgos puedes predecir?" | `handleServiceCapabilitiesQuery` — returns capability listings without querying the LLM |
+| 1 | Structural counts / list queries | `handleStructuralDataQuery` -> `SaludPublicaQuestionsService` |
 | 2 | Mental health diagnoses, CIE-10 profiles | `MentalHealthQuestionsService.handleMentalHealthQuery` |
-| 2.5 | SIVIGILA rankings, gender/age breakdowns | `handleSaludPublicaQuestions` → `SaludPublicaQuestionsService` |
-| 3.5 | predicción, pronóstico, alertas tempranas, clasificar riesgo | `handleNewPredictiveServices` → `PredictiveQuestionsService` |
-| 4 | `GRAPHIC_KEYWORDS` (graficar, gráfico, chart) | `handleChartQuery` → `ChartQueryService` / `GraphicsQuestionsService` |
-| 5 | `GREETING_REGEX` match | `handleGreeting` — personalized welcome, skipped if user already greeted |
-| 6 | Mentions "cali" | `handleServiceCali` → `CaliHealthService` (urgency detection, zero-LLM bypass) |
-| 6.5 | Mentions "antioquia" | `handleAntioquiaQuery` → `AntioquiaQuestionsService` |
-| 7 | Provider search keywords | `handleProviderSearch` → `SaludPublicaQuestionsService` |
-| 8 | `YOPAL_KEYWORDS` | `handleYopalQuery` → `YopalQuestionsService` |
-| 9 | predecir riesgo / predecir casos | `handlePrediction` → `PredictionService` |
-| 10 | calidad del aire, aire, `ENVIRONMENTAL_KEYWORDS` | `handleAirQualityQuery` → `AirQualityService` |
+| 2.5 | SIVIGILA rankings, gender/age breakdowns | `handleSaludPublicaQuestions` -> `SaludPublicaQuestionsService` |
+| 3.5 | alertas tempranas, pronostico, prediccion, proyeccion+casos, clasificar riesgo | `handleNewPredictiveServices` -> `PredictiveQuestionsService` |
+| 4 | `GRAPHIC_KEYWORDS` (graficar, grafico, chart) | `handleChartQuery` -> `ChartQueryService` / `GraphicsQuestionsService` |
+| 5 | `GREETING_REGEX` match | `handleGreeting` — sends full menu to new users; sends shortened greeting to returning users who say a greeting keyword |
+| 6 | Mentions "cali" | `handleServiceCali` -> `CaliHealthService` (urgency detection, zero-LLM bypass) |
+| 6.5 | Mentions "antioquia" | `handleAntioquiaQuery` -> `AntioquiaQuestionsService` |
+| 7 | Provider search keywords | `handleProviderSearch` -> `SaludPublicaQuestionsService` |
+| 8 | `YOPAL_KEYWORDS` | `handleYopalQuery` -> `YopalQuestionsService` |
+| 9 | predecir riesgo / predecir casos | `handlePrediction` -> `PredictionService` |
+| 10 | calidad del aire, aire, `ENVIRONMENTAL_KEYWORDS` | `handleAirQualityQuery` -> `AirQualityService` |
 | 11 | General stats context | `StatsService.getSummary` — if response contains `BYPASS_MARKERS`, reply directly |
-| 12 | Sexual health keywords | `handleSexualHealthQuery` → `SexualHealthService` |
-| 13 | Riesgo + disease name | `handleMLClassification` → `PredictiveQuestionsService.clasificarRiesgo` |
-| 14 | Named public health event | `handleSaludPublica` → `SaludPublicaService.procesarPregunta` |
-| 15 | Everything else | `handleGeneralQuery` → `GenkitService.generateResponse` (RAG-augmented) |
+| 12 | Sexual health keywords | `handleSexualHealthQuery` -> `SexualHealthService` |
+| 13 | clasificar riesgo, analizar riesgo de, machine learning, inteligencia artificial | `handleMLClassification` -> `PredictiveQuestionsService.clasificarRiesgo` |
+| 14 | Named public health event | `handleSaludPublica` -> `SaludPublicaService.procesarPregunta` |
+| 15 | Everything else | `handleGeneralQuery` -> `GenkitService.generateResponse` (RAG-augmented) |
 
 ---
 
@@ -184,8 +184,8 @@ private userState = new Map<number, UserState>();
 
 This enables multi-turn flows such as:
 
-- **Location request**: user asks for nearby providers → bot sets intent `provider_search_location` → user shares GPS → `@On('location')` handler reads the pending intent and calls `YopalHealthService.findNearby()`.
-- **Region disambiguation**: user asks about a disease without specifying a region → bot prompts for a department → next short text message is caught by `handleConversationContinuity()` and resumes the original intent.
+- **Location request**: user asks for nearby providers -> bot sets intent `provider_search_location` -> user shares GPS -> `@On('location')` handler clears the pending intent and calls `YopalHealthService.findNearby()`.
+- **Region disambiguation**: user asks about a disease without specifying a region -> bot prompts for a department -> next short text message is caught by `handleConversationContinuity()` and resumes the original intent.
 
 `UserService` (injected from the database layer) provides a persistent greeted-state tracker so the bot sends a full welcome only on the first interaction, then a shorter greeting on repeat visits.
 
@@ -214,7 +214,7 @@ This enables multi-turn flows such as:
 | `CaliHealthService` | Zero-LLM urgency and service detection for Cali providers |
 | `AntioquiaHealthService` | Provider search for Antioquia municipalities |
 | `AntioquiaQuestionsService` | Intent classifier for Antioquia-specific queries |
-| `BoyacaHealthService` | Provider search for Boyacá municipalities |
+| `BoyacaHealthService` | Provider search for Boyaca municipalities |
 | `ChartService` | Builds QuickChart URLs for bar, pie, and line charts |
 | `ChartQueryService` | Detects chart intent and dispatches to `ChartService` |
 | `GraphicsQuestionsService` | Returns the catalog of available chart types |

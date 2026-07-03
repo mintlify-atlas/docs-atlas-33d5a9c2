@@ -1,14 +1,14 @@
 ---
 title: "AI Engine: OpenRouter, LLaMA 3.1, and RAG Architecture"
 sidebarTitle: "AI Engine"
-description: "How Salud IA Bot orchestrates Meta LLaMA 3.1 70B via OpenRouter using Retrieval-Augmented Generation to produce grounded, hallucination-free public health responses."
+description: "How Salud IA Bot uses OpenRouter and Meta LLaMA 3.1 70B with Retrieval-Augmented Generation to produce grounded, hallucination-free public health responses."
 ---
 
 The AI layer of Salud IA Bot is intentionally thin. Rather than building a dedicated LLM framework, the project uses the official OpenAI Node SDK pointed at OpenRouter's base URL. This gives the application a standard, well-maintained client, retains full access to every model available on OpenRouter, and removes any vendor lock-in. The heavy intelligence work happens in the domain services that construct the prompts — not in the model itself.
 
 ## GenkitService — The Central AI Client
 
-`GenkitService` is a NestJS `@Injectable()` that wraps the OpenAI SDK. It is the only place in the codebase where AI calls are made. All domain services that need generative text inject `GenkitService` and call a single method: `generateResponse(prompt: string)`.
+`GenkitService` is a NestJS `@Injectable()` that wraps the OpenAI SDK. It is the only place in the codebase where AI calls are made. All domain services that need generative text inject `GenkitService` and call a single method: `generateResponse(prompt: string)`. The full implementation includes exponential-backoff retry logic built directly into `generateResponse`:
 
 ```typescript
 // src/bot/genkit.service.ts
@@ -20,14 +20,39 @@ export class GenkitService {
     baseURL: 'https://openrouter.ai/api/v1',
   });
 
+  private async sleep(ms: number) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
   async generateResponse(prompt: string): Promise<string> {
+    const MAX_RETRIES = 3;
+    let lastError: any;
     const model =
       process.env.OPENROUTER_MODEL || 'meta-llama/Meta-Llama-3.1-70B-Instruct';
-    const response = await this.openai.chat.completions.create({
-      model,
-      messages: [{ role: 'user', content: prompt }],
-    });
-    return response.choices[0].message.content ?? '';
+
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      try {
+        const response = await this.openai.chat.completions.create({
+          model,
+          messages: [{ role: 'user', content: prompt }],
+        });
+        return response.choices[0].message.content ?? '';
+      } catch (error: any) {
+        lastError = error;
+        const isTransient = error?.status === 429 || error?.status === 503;
+        if (isTransient && attempt < MAX_RETRIES) {
+          const delay = Math.pow(2, attempt) * 1000;
+          this.logger.warn(
+            `OpenRouter transient error (${error.status || error.code}). Retrying in ${delay}ms... (Attempt ${attempt + 1}/${MAX_RETRIES})`,
+          );
+          await this.sleep(delay);
+          continue;
+        }
+        this.logger.error(`OpenRouter API failed after ${attempt} retries: ${error.message}`);
+        throw error;
+      }
+    }
+    throw lastError;
   }
 }
 ```
@@ -40,43 +65,9 @@ export class GenkitService {
 
 ## Retry Logic with Exponential Backoff
 
-`generateResponse` wraps the API call in a retry loop that handles transient errors gracefully. HTTP `429` (rate limit) and `503` (service unavailable) are treated as retryable; all other errors are surfaced immediately. The delay doubles on each attempt: 1 s → 2 s → 4 s.
+`generateResponse` wraps the API call in a retry loop that handles transient errors gracefully. HTTP `429` (rate limit) and `503` (service unavailable) are treated as retryable; all other errors are surfaced immediately. The delay doubles on each attempt: 1 s -> 2 s -> 4 s.
 
-```typescript
-async generateResponse(prompt: string): Promise<string> {
-  const MAX_RETRIES = 3;
-  let lastError: any;
-  const model =
-    process.env.OPENROUTER_MODEL || 'meta-llama/Meta-Llama-3.1-70B-Instruct';
-
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    try {
-      const response = await this.openai.chat.completions.create({
-        model,
-        messages: [{ role: 'user', content: prompt }],
-      });
-      return response.choices[0].message.content ?? '';
-    } catch (error: any) {
-      lastError = error;
-      const isTransient = error?.status === 429 || error?.status === 503;
-      if (isTransient && attempt < MAX_RETRIES) {
-        const delay = Math.pow(2, attempt) * 1000; // 1s, 2s, 4s
-        this.logger.warn(
-          `OpenRouter transient error (${error.status || error.code}). ` +
-          `Retrying in ${delay}ms... (Attempt ${attempt + 1}/${MAX_RETRIES})`,
-        );
-        await this.sleep(delay);
-        continue;
-      }
-      this.logger.error(
-        `OpenRouter API failed after ${attempt} retries: ${error.message}`,
-      );
-      throw error;
-    }
-  }
-  throw lastError;
-}
-```
+The loop runs for `attempt = 0` through `attempt <= MAX_RETRIES` (i.e., up to 4 total attempts). On each retryable failure the backoff delay is computed as `Math.pow(2, attempt) * 1000` milliseconds. A non-retryable error or exhausted retries throws the last captured error to the caller.
 
 This makes the bot resilient to short bursts of API throttling without surfacing confusing errors to end users.
 
@@ -94,17 +85,17 @@ Salud IA Bot implements Retrieval-Augmented Generation (RAG) entirely in applica
     The retrieved context is prepended to the user's message inside a clearly delimited block:
 
     ```typescript
-    // src/bot/bot.update.ts — handleGeneralQuery
+    // src/bot/bot.update.ts — handleGeneralQuery (context-available branch)
     augmentedPrompt = `
-    ### CONTEXTO DE DATOS REALES (COLOMBIA) ###
-    ${contextData}
-    ### FIN DEL CONTEXTO ###
+### CONTEXTO DE DATOS REALES (COLOMBIA) ###
+${contextData}
+### FIN DEL CONTEXTO ###
 
-    INSTRUCCIÓN: Responde a la consulta del usuario utilizando EXCLUSIVAMENTE los datos
-    del contexto anterior. Si el contexto no contiene información relevante, responde
-    EXACTAMENTE con este mensaje: "${RESPONSE_NO_INFORMATION}"
+INSTRUCCIÓN: Responde a la consulta del usuario utilizando EXCLUSIVAMENTE los datos del contexto anterior.
+Si el contexto no contiene información relevante para responder la consulta, responde EXACTAMENTE con este mensaje: "${RESPONSE_NO_INFORMATION}"
+Si el contexto contiene estadísticas, limítate a analizarlas y presentarlas. NO generes información que no esté presente en el contexto.
 
-    Consulta: ${text}
+Consulta: ${text}
     `;
     ```
   </Step>
@@ -118,24 +109,28 @@ Salud IA Bot implements Retrieval-Augmented Generation (RAG) entirely in applica
 
 ---
 
-## System Prompt Design
+## Fallback Instruction (No Context Available)
 
-When context data is unavailable or the query is outside the bot's scope, a role-defining instruction is prepended to keep the model focused:
+When `contextData` is absent or contains the `[INFO]` marker, `handleGeneralQuery` in `bot.update.ts` switches to a scope-limiting fallback instruction instead of the RAG context block. This instruction is embedded inline in the prompt string — there is no separate system prompt variable in `GenkitService`:
 
 ```typescript
-const systemPrompt = `Eres un experto en salud pública de Colombia. 
-Tu función es responder consultas sobre prevención de enfermedades, 
-estadísticas SIVIGILA, calidad del aire y servicios de salud.
-Si no tienes información en tus datos, indícalo claramente.`;
+// src/bot/bot.update.ts — handleGeneralQuery (no-context branch)
+augmentedPrompt = `Consulta: ${text}
+
+INSTRUCCIÓN: Como asistente experto en salud pública colombiana, si la consulta no está relacionada
+con tus capacidades (servicios de salud, estadísticas de salud pública, salud mental o sexual),
+responde EXACTAMENTE con este mensaje: "${RESPONSE_NO_INFORMATION}"`;
 ```
 
-This prompt establishes:
+This fallback establishes:
 
 - **Role**: expert in Colombian public health (not a general-purpose assistant)
-- **Scope**: disease prevention, SIVIGILA statistics, air quality, health services
-- **Constraint**: explicitly decline out-of-scope queries rather than hallucinate
+- **Scope**: health services, SIVIGILA statistics, mental health, sexual health
+- **Constraint**: return the exact `RESPONSE_NO_INFORMATION` string for out-of-scope queries
 
-When the `contextData` string contains real statistics but no `[INFO]` marker, the prompt switches to a data-narration mode and the system-role instruction is replaced by the RAG context block shown above.
+<Note>
+  `GenkitService` itself contains no system prompt. All prompt engineering — both the RAG context block and the fallback instruction — is constructed by `BotUpdate.handleGeneralQuery()` in `bot.update.ts` before the call to `GenkitService.generateResponse()`.
+</Note>
 
 ---
 
@@ -145,10 +140,10 @@ For queries where the answer is a lookup rather than a synthesis, services retur
 
 <CardGroup cols={2}>
   <Card title="Cali urgency detection" icon="triangle-exclamation">
-    `CaliHealthService.processCaliQuery()` detects urgency intent, complexity level, specific sede names, and service types (odontología, ginecología, farmacia) entirely through normalised-text matching against the SQLite provider table. The formatted response is returned directly to `BotUpdate` — `GenkitService` is never called.
+    `CaliHealthService.processCaliQuery()` detects urgency intent, complexity level, specific sede names, and service types (odontologia, ginecologia, farmacia) entirely through normalised-text matching against the SQLite provider table. The formatted response is returned directly to `BotUpdate` — `GenkitService` is never called.
   </Card>
   <Card title="SIVIGILA statistics" icon="chart-bar">
-    `SaludPublicaService.procesarPregunta()` runs its full NLP pipeline (normalisation → synonym search → statistical analysis → NLG formatter) in pure TypeScript. For ranking, comparative, and demographic queries it generates a complete Markdown response from real data without invoking the AI.
+    `SaludPublicaService.procesarPregunta()` runs its full NLP pipeline (normalisation -> synonym search -> statistical analysis -> NLG formatter) in pure TypeScript. For ranking, comparative, and demographic queries it generates a complete Markdown response from real data without invoking the AI.
   </Card>
   <Card title="BYPASS_MARKERS sentinel" icon="shield-check">
     When `StatsService.getSummary()` returns a string that contains one of the `BYPASS_MARKERS` constants, `BotUpdate` delivers the string directly instead of forwarding it to `GenkitService`. This ensures that fully-resolved data responses bypass the LLM even when they arrive through the general stats path.
@@ -196,9 +191,9 @@ The default model is `meta-llama/Meta-Llama-3.1-70B-Instruct`. According to the 
 For predictive queries, `PredictiveQuestionsService` orchestrates three services that run entirely without the LLM:
 
 ```
-MlPredictionService      → Composite risk score (BAJO / MEDIO / ALTO / CRÍTICO)
-AdvancedPredictionService → Holt-Winters-inspired time-series projection
-EarlyWarningService       → Threshold-based outbreak alert generation
+MlPredictionService      -> Composite risk score (BAJO / MEDIO / ALTO / CRITICO)
+AdvancedPredictionService -> Holt-Winters-inspired time-series projection
+EarlyWarningService       -> Threshold-based outbreak alert generation
 ```
 
 `MlPredictionService` computes a weighted score across four dimensions sourced from the SQLite database:

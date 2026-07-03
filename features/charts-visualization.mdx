@@ -1,18 +1,18 @@
 ---
 title: "Dynamic Health Data Visualization with QuickChart"
 sidebarTitle: "Charts"
-description: "Generate bar, pie, and line charts for disease trends, air quality, vaccination coverage, and mental health diagnoses directly in Telegram using QuickChart integration."
+description: "Generate bar, doughnut, and line charts for disease trends, vaccination coverage, air quality, and mental health diagnoses in Telegram using QuickChart."
 ---
 
 Salud IA Bot can respond to data queries not just with text, but with chart images sent directly into the Telegram conversation. The visualization pipeline is built on `ChartService`, which constructs a Chart.js configuration object, serializes it, and generates a QuickChart URL. The bot then calls `ctx.replyWithPhoto(url)` to deliver the PNG image inline — no file upload, no external app required.
 
 <Note>
-  Chart images are generated on-the-fly by QuickChart's public API. Default dimensions are 500×300px in PNG format.
+  Chart images are generated on-the-fly by QuickChart's public API. Default dimensions are 500x300 pixels in PNG format. The horizontal bar chart helper overrides these to 600x350 to accommodate longer category labels.
 </Note>
 
 ## How the chart system works
 
-`ChartService` acts as a thin adapter between the bot's analytics services and the QuickChart rendering API.
+`ChartService` acts as a thin adapter between the bot's analytics services and the QuickChart rendering API. It exposes one core method and four chart-type helpers:
 
 ```typescript
 generateChartUrl(
@@ -21,26 +21,33 @@ generateChartUrl(
 ): string
 
 generateBarChart(labels: string[], data: number[], title: string): string
+generatePieChart(labels: string[], data: number[], title: string): string
+generateHorizontalBarChart(labels: string[], data: number[], title: string): string
+generateLineChart(labels: string[], data: number[], title: string): string
 ```
 
-`generateChartUrl` accepts any valid Chart.js config object, serializes it with `JSON.stringify`, encodes it with `encodeURIComponent`, and appends it to the QuickChart base URL (`https://quickchart.io/chart`) alongside the width, height, and format parameters. Callers pass chart-type-specific helpers — `generateBarChart`, `generatePieChart`, `generateHorizontalBarChart`, or `generateLineChart` — which build the Chart.js config internally and delegate to `generateChartUrl`.
+`generateChartUrl` accepts any valid Chart.js config object, serializes it with `JSON.stringify`, encodes it with `encodeURIComponent`, and appends it to the QuickChart base URL alongside the width, height, and format parameters:
 
-The default dimensions are `w=500&h=300&f=png`. The horizontal bar chart helper overrides these to `w=600&h=350` to accommodate longer category labels.
+```
+https://quickchart.io/chart?w=500&h=300&f=png&c=<encoded-config>
+```
+
+The four chart-type helpers build the Chart.js config internally and delegate to `generateChartUrl`. The `generateHorizontalBarChart` helper overrides the default dimensions to `w=600&h=350`.
 
 ## Supported chart types
 
 <CardGroup cols={2}>
   <Card title="Bar chart" icon="chart-bar">
-    Vertical bar chart with data labels above each bar. Used for rankings, event counts, and vaccination coverage comparisons. Color: `rgba(54, 162, 235, 0.5)`.
+    Vertical bar chart (`type: 'bar'`) with data labels above each bar. Used for rankings, event counts, and vaccination coverage comparisons. Fill color: `rgba(54, 162, 235, 0.5)`.
   </Card>
-  <Card title="Pie / doughnut chart" icon="chart-pie">
-    Doughnut chart with percentage labels inside each segment. Uses a six-color palette. Used for gender distribution and proportional breakdowns.
+  <Card title="Doughnut chart" icon="chart-pie">
+    Doughnut chart (`type: 'doughnut'`) with percentage labels inside each segment. Uses a six-color palette. Used for gender distribution and proportional breakdowns. Called via `generatePieChart`.
   </Card>
   <Card title="Horizontal bar chart" icon="bars">
-    Horizontal bars with percentage suffixes on axis ticks and data labels. Supports up to 18 distinct colors. Used for vaccination coverage by department.
+    Horizontal bars (`type: 'horizontalBar'`) with percentage suffixes on axis ticks and data labels. Supports up to 18 distinct colors. Rendered at 600x350. Used for vaccination coverage by department.
   </Card>
   <Card title="Line chart" icon="chart-line">
-    Line chart with `tension: 0.1` for smooth curves. Used for disease trends and time-series visualization.
+    Line chart (`type: 'line'`) with `tension: 0.1` for smooth curves. Used for disease trends and time-series visualization.
   </Card>
 </CardGroup>
 
@@ -48,17 +55,17 @@ The default dimensions are `w=500&h=300&f=png`. The horizontal bar chart helper 
 
 ## Air quality charts
 
-Air quality data is drawn from the `AirQualityService` and covers municipalities across Colombia including Medellín, Cali, Bogotá, Andes, and others in Antioquia and Valle del Cauca.
+Air quality data is drawn from the `AirQualityService` and covers municipalities across Colombia including Medellin, Cali, Bogota, Andes, and others in Antioquia and Valle del Cauca.
 
 ```
 "Graficar calidad del aire en Medellín"
-→ Bar chart of air quality indicators (PM2.5, PM10, CO, NO2, O3, etc.) for Medellín
+-> Bar chart of air quality indicators (PM2.5, PM10, CO, NO2, O3, etc.) for Medellin
 
 "Muéstrame la calidad del aire en Andes"
-→ Bar chart showing all monitored pollutants for the municipality of Andes
+-> Bar chart showing all monitored pollutants for the municipality of Andes
 ```
 
-Each chart label corresponds to an environmental indicator; the data values reflect the most recent readings available in the local SQLite database.
+Each chart label corresponds to an environmental indicator; the data values reflect the most recent readings available in the local database.
 
 ---
 
@@ -68,10 +75,10 @@ Mental health charts visualize the CIE-10 diagnostic distribution loaded from `S
 
 ```
 "Graficar diagnósticos de salud mental"
-→ Bar chart of top mental health diagnoses by total case count
+-> Bar chart of top mental health diagnoses by total case count
 
 "Muéstrame un gráfico de depresión y ansiedad"
-→ Comparative chart showing case totals for DEPRESIÓN and ANSIEDAD side by side
+-> Comparative chart showing case totals for DEPRESION and ANSIEDAD side by side
 ```
 
 `MentalHealthService.getTopDiagnoses(limit)` provides the labels and values; `ChartService.generateBarChart` renders the image.
@@ -83,25 +90,25 @@ Mental health charts visualize the CIE-10 diagnostic distribution loaded from `S
 Three chart variants are available for public health data:
 
 <CodeGroup>
-```text Bar chart — top events
+```text Bar chart -- top events
 "Graficar eventos de salud pública"
 "Muéstrame las enfermedades más frecuentes en el país"
-→ Bar chart of the top SIVIGILA events by total case count
+-> Bar chart of the top SIVIGILA events by total case count
 ```
 
-```text Line chart — trend
+```text Line chart -- trend
 "Ver tendencia de tuberculosis"
-→ Line chart showing the distribution of TUBERCULOSIS cases
+-> Line chart showing the distribution of TUBERCULOSIS cases
    across life-cycle age groups as a temporal proxy
 ```
 
-```text Pie / doughnut — gender
+```text Doughnut chart -- gender
 "Graficar sexo en casos de dengue"
-→ Doughnut chart showing femenino vs masculino proportions for DENGUE
+-> Doughnut chart showing femenino vs masculino proportions for DENGUE
 ```
 </CodeGroup>
 
-Gender charts use `SaludPublicaService.compararSexo(evento)` to get the femenino/masculino split, then pass the two values and percentage labels to `generatePieChart`.
+Gender charts use `SaludPublicaService.compararSexo(evento)` to get the femenino/masculino split, then pass the two values and percentage labels to `generatePieChart` (which renders a doughnut).
 
 ---
 
@@ -109,11 +116,11 @@ Gender charts use `SaludPublicaService.compararSexo(evento)` to get the femenino
 
 ```
 "Graficar vacunas en Antioquia"
-→ Horizontal bar chart of PAI vaccination coverage (%) by vaccine type
+-> Horizontal bar chart of PAI vaccination coverage (%) by vaccine type
    for the department of Antioquia
 ```
 
-`VaccinationService.getCoverageByDepartment(departamento)` returns the coverage records. The horizontal bar chart format is used because department or vaccine names can be long and benefit from the extra width.
+`VaccinationService.getCoverageByDepartment(departamento)` returns the coverage records. The horizontal bar chart format is used because vaccine names can be long and benefit from the extra width.
 
 ---
 
@@ -122,8 +129,8 @@ Gender charts use `SaludPublicaService.compararSexo(evento)` to get the femenino
 ```
 "Muéstrame un gráfico de los servicios en Cali"
 "Graficar servicios de salud en Cali"
-→ Bar or horizontal bar chart of the top service categories
-   offered by providers in the Red de Salud del Centro ESE
+-> Bar chart of the top service categories offered by providers
+   in the Red de Salud del Centro ESE
 ```
 
 `CaliHealthService.getStatsByCategory()` returns label/data pairs for the top six service groups by provider count, which are then passed to `ChartService.generateBarChart`.
@@ -134,16 +141,16 @@ Gender charts use `SaludPublicaService.compararSexo(evento)` to get the femenino
 
 <Steps>
   <Step title="Intent detection">
-    `BotUpdate.onText` detects chart-related keywords: `graficar`, `gráfico`, `grafica`, `ver tendencia`, `muéstrame un gráfico`.
+    `BotUpdate.onText` detects chart-related keywords from `GRAPHIC_KEYWORDS`: `graficar`, `grafico`, `graficar`, `visualizar`, `dibujar`, `mostrar grafico`, `puedes graficar`, and similar variants.
   </Step>
   <Step title="Data retrieval">
     The appropriate analytics service is called to obtain labels and numeric values (e.g. event names + case counts, indicator names + pollutant levels).
   </Step>
   <Step title="Chart config assembly">
-    A Chart.js config object is assembled by the relevant `ChartService` helper (`generateBarChart`, `generatePieChart`, etc.) with title, dataset colors, and plugin options for data labels.
+    A Chart.js config object is assembled by the relevant `ChartService` helper (`generateBarChart`, `generatePieChart`, `generateHorizontalBarChart`, or `generateLineChart`) with title, dataset colors, and plugin options for data labels.
   </Step>
   <Step title="URL generation">
-    `generateChartUrl(config, options)` serializes and encodes the config into a QuickChart URL.
+    `generateChartUrl(config, options)` serializes and URL-encodes the config, producing a `https://quickchart.io/chart?w=...&h=...&f=...&c=...` URL.
   </Step>
   <Step title="Image delivery">
     `ctx.replyWithPhoto({ url: chartUrl })` sends the PNG image directly into the Telegram chat. No image is stored on the server.
